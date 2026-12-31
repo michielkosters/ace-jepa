@@ -151,6 +151,11 @@ python experiments/exp16_ogbench_cube_mps.py
 
 See [experiments/README.md](experiments/README.md) for the complete Paper Table / Figure $\to$ Script $\to$ JSON mapping.
 
+## Related Work in This Series
+
+- **Paper 1 (Fully Observable MDPs — Tier 1 + Tier 2):** **ACE-JEPA** *(this repository)* — *Resolving the Predictability–Controllability Dilemma via Action-Counterfactual Energy World Modeling* (12-line drop-in objective).
+- **Paper 2 (Partially Observable POMDPs — Tier 1 + Tier 2 + Tier 3):** [BACE-JEPA](https://github.com/michielkosters/bace-jepa) — *Resolving the History–Leakage Dilemma in Partially Observable World Models via Asymmetric Belief–Observation Counterfactual Energy* (15-line drop-in objective).
+
 ## Citation
 
 ```bibtex
