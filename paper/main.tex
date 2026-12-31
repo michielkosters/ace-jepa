@@ -112,7 +112,8 @@ where $\hat{z}_{t+k}^{(j)} := \operatorname{sg}_\phi(P_\phi^{(k)})(\tilde{z}_t, 
 \textbf{Scale-Free Self-Gated Symmetry-Breaking.}
 As formalized in Proposition~\ref{prop:traps} below, Eq.~\eqref{eq:lcf}--\eqref{eq:lenc} exhibits two geometric traps: (1) a cold-start absorbing attractor at $z \equiv 0$ whenever $\beta + \lambda_{\mathrm{anc}} > 0$ before symmetry breaks, and (2) quadratic norm cancellation in the softmax logits causing encoder overshoot if $\lambda_{\mathrm{anc}} = 0$. Both are eliminated simultaneously by a scale-free \textbf{self-gating rule} driven solely by the normalized counterfactual loss $\bar{\ell}_{\mathrm{CF}} := \mathcal{L}_{\mathrm{CF}} / \ln(1+K) \in [0, 1]$: either a \textbf{smooth sigmoid gate} $g(t) = \sigma(20(0.90 - \bar{\ell}_{\mathrm{CF}}))$ with $(\beta(t), \lambda_{\mathrm{anc}}(t)) = (g(t)\beta, g(t)\lambda_{\mathrm{anc}})$ (zero discontinuous thresholds, achieving $100.0 \pm 0.0\%$ MPC in Table~\ref{tab:ablations}), or a simple step gate $\beta\mathbb{I}[\bar{\ell}_{\mathrm{CF}} < 0.92]$, $\lambda_{\mathrm{anc}}\mathbb{I}[\bar{\ell}_{\mathrm{CF}} < 0.84]$ (which we show is invariant across $[0.80, 0.96]$). Crucially, unlike forward-only JEPAs, this positive anchor \emph{cannot} re-introduce the predictability shortcut: because anti-collapse pressure comes solely from $\mathcal{L}_{\mathrm{CF}}$ (which is blind to $d_t$) rather than a marginal regularizer like \textsc{SIGReg}, setting $z^d \equiv 0$ simultaneously achieves zero anchor loss and zero IB cost.
 
-\begin{figure}[htbp]
+\clearpage
+\begin{figure}[!htbp]
 \centering
 \begin{Verbatim}[fontsize=\scriptsize, frame=single, framerule=0.6pt, framesep=4pt]
 # ACE-JEPA: ONE encoder, ONE forward predictor, TWO loss terms (12 executable lines)
