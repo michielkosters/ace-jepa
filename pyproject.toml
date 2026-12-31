@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ace-jepa"
 version = "0.1.0"
-description = "ACE-JEPA: Action-Counterfactual Energy JEPA (12-line drop-in world-model objective)"
+description = "ACE-JEPA: Action-Counterfactual Energy JEPA (compact drop-in world-model objective)"
 readme = "README.md"
 license = {text = "MIT"}
 authors = [{name = "Michiel Kosters"}]
@@ -37,6 +37,7 @@ experiments = [
 [project.urls]
 Homepage = "https://github.com/michielkosters/ace-jepa"
 Repository = "https://github.com/michielkosters/ace-jepa"
+Overview = "https://github.com/michielkosters/jepa"
 
 [tool.setuptools.packages.find]
 include = ["ace_jepa*"]

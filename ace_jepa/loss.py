@@ -1,5 +1,5 @@
 """
-ACE-JEPA: Action-Counterfactual Energy JEPA (12-Line Drop-In Objective)
+ACE-JEPA: Action-Counterfactual Energy JEPA (Compact Drop-In Objective)
 =======================================================================
 One encoder E_theta, one unbiased forward predictor P_phi, two loss terms.
 Zero decoders, zero object slots, zero auxiliary inverse heads, zero EMA.

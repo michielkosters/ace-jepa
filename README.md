@@ -153,8 +153,9 @@ See [experiments/README.md](experiments/README.md) for the complete Paper Table 
 
 ## Related Work in This Series
 
-- **Paper 1 (Fully Observable MDPs — Tier 1 + Tier 2):** **ACE-JEPA** *(this repository)* — *Resolving the Predictability–Controllability Dilemma via Action-Counterfactual Energy World Modeling* (12-line drop-in objective).
-- **Paper 2 (Partially Observable POMDPs — Tier 1 + Tier 2 + Tier 3):** [BACE-JEPA](https://github.com/michielkosters/bace-jepa) — *Resolving the History–Leakage Dilemma in Partially Observable World Models via Asymmetric Belief–Observation Counterfactual Energy* (15-line drop-in objective).
+- **Overview Hub & Live 30-FPS Project Page:** [michielkosters/jepa](https://github.com/michielkosters/jepa) · [michielkosters.github.io/jepa](https://michielkosters.github.io/jepa)
+- **Paper 1 (Fully Observable MDPs — Tier 1 + Tier 2):** **ACE-JEPA** *(this repository)* — *Resolving the Predictability–Controllability Dilemma via Action-Counterfactual Energy World Modeling*.
+- **Paper 2 (Partially Observable POMDPs — Tier 1 + Tier 2 + Tier 3):** [BACE-JEPA](https://github.com/michielkosters/bace-jepa) — *Resolving the History–Leakage Dilemma via Asymmetric Belief–Observation Counterfactual Energy*.
 
 ## Citation
 
