@@ -15,7 +15,7 @@ Directly tests the classic weakness of pixel-reconstruction world models:
     so z_nonctrl is dominated by the slow distractor while the tiny 3px hazard is poorly resolved!
 
 Exact same 3-seed protocol: seeds=[0,1,2], 30 epochs, 20k train / 8k test, 50 MPC eps/seed.
-Saves to: /Users/michiel/Developer/play/jepa/paper2/exp1_isodream_3seed.json
+Saves to: exp1_isodream_3seed.json
 """
 
 from __future__ import annotations
