@@ -6,6 +6,14 @@
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c.svg)](ace_jepa/loss.py)
 
 <p align="center">
+  <a href="paper/ace_jepa_clear.mp4">
+    <img src="paper/ace_jepa_demo.gif" width="90%" alt="Live 3D ACE-JEPA vs LeWorldModel Demo (Click for HD MP4)" />
+  </a>
+  <br />
+  <em>Live 3D closed-loop visual MPC on OGBench-Cube + DAVIS-2017 dynamic videos (<a href="paper/ace_jepa_clear.mp4">click for 1280×720 HD MP4</a>).</em>
+</p>
+
+<p align="center">
   <img src="paper/fig_attention_hero.png" width="95%" alt="Emergent Causal Object Attention on Natural-Video Push-T" />
 </p>
 
