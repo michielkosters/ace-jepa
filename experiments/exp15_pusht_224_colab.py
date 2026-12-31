@@ -82,7 +82,9 @@ def fit_ridge_r2(z_tr: np.ndarray, y_tr: np.ndarray, z_te: np.ndarray, y_te: np.
 
 class NaturalVideoBank224:
     """Loads 80 real STL-10 test photographs and upsamples to 336x336 for smooth 224x224 panning."""
-    def __init__(self, n_clips: int = 80, root: str = "/content/stl10_data"):
+    def __init__(self, n_clips: int = 80, root: str | None = None):
+        if root is None:
+            root = str(Path(__file__).resolve().parent.parent / "_cache" / "stl10_data")
         ds = STL10(root=root, split="test", download=True)
         imgs = torch.from_numpy(ds.data[:n_clips]).float()
         up = F.interpolate(imgs, size=(336, 336), mode="bilinear", align_corners=False)
@@ -453,7 +455,8 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"=== Push-T 224x224 (16x16 Patches, D=128) Closed-Loop MPC Suite ({device}) ===", flush=True)
     extractor = FrozenDINOv2Extractor(device)
-    out_path = Path("/content/exp15_pusht_224.json")
+    out_path = Path(__file__).resolve().parent.parent / "results" / "exp15_pusht_224.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     res = {"img_size": 224, "d_z": 128}
 
     # 1. Clean (0-Distractor) 224x224 Push-T

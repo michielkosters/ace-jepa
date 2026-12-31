@@ -1,5 +1,6 @@
 # ACE-JEPA: Resolving the Predictability–Controllability Dilemma via Action-Counterfactual Energy World Modeling
 
+[![CI](https://github.com/michielkosters/ace-jepa/actions/workflows/ci.yml/badge.svg)](https://github.com/michielkosters/ace-jepa/actions/workflows/ci.yml)
 [![Paper PDF](https://img.shields.io/badge/Paper-PDF-b31b1b.svg)](paper/main.pdf)
 [![License: MIT](https://img.shields.io/badge/License-MIT-teal.svg)](LICENSE)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c.svg)](ace_jepa/loss.py)
@@ -20,11 +21,11 @@
 
 ## The 12-Line Drop-In Objective
 
-ACE-JEPA trains an unbiased forward predictor $P_\phi$ on detached latents while training the encoder $E_\theta$ via **Counterfactual Action-Contrastive InfoNCE routed directly through $P_\phi$'s own Euclidean energy**, paired with a smooth scale-free self-gated positive anchor and minimal-rate Gaussian bottleneck:
+ACE-JEPA trains an unbiased forward predictor $P_\phi$ on detached latents while training the encoder $E_\theta$ via **Counterfactual Action-Contrastive InfoNCE** routed directly through the frozen Euclidean energy of $P_\phi$, paired with a smooth scale-free self-gated positive anchor and minimal-rate Gaussian bottleneck:
 
 ```python
 # ACE-JEPA: ONE encoder, ONE forward predictor, TWO loss terms (see ace_jepa/loss.py)
-z_seq   = enc(x_seq.flatten(0, 1)).view(B, H + 1, D)
+z_seq   = enc(x_seq.flatten(0, 1)).reshape(B, H + 1, D)
 z_tilde = z_seq + sigma * torch.randn_like(z_seq)          # Gaussian IB channel
 
 # 1. Unbiased forward world model on detached latents
@@ -35,12 +36,13 @@ for k in range(H):
 
 # 2. Counterfactual Action-Contrastive InfoNCE through frozen predictor weights
 with freeze_params(pred):
-    neg   = a_seq[torch.randint(0, B, (B, K), device=a_seq.device)]
-    a_all = torch.cat([a_seq.unsqueeze(1), neg], dim=1)
+    offset = torch.randint(1, B, (B, K), device=a_seq.device)
+    neg    = a_seq[(torch.arange(B, device=a_seq.device)[:, None] + offset) % B]
+    a_all  = torch.cat([a_seq.unsqueeze(1), neg], dim=1)
     z_r, loss_cf, loss_anc = z_tilde[:, 0:1].expand(B, 1 + K, D), 0.0, 0.0
     tgt = torch.zeros(B, dtype=torch.long, device=a_seq.device)
     for k in range(H):
-        z_r = pred(z_r.flatten(0, 1), a_all[:, :, k].flatten(0, 1)).view(B, 1 + K, D)
+        z_r = pred(z_r.reshape(B * (1 + K), D), a_all[:, :, k].reshape(B * (1 + K), -1)).reshape(B, 1 + K, D)
         err = -(z_r - z_tilde[:, k + 1 : k + 2]).pow(2).sum(-1) / tau
         loss_cf  += F.cross_entropy(err, tgt) / H
         loss_anc += (z_r[:, 0] - z_seq[:, k + 1]).pow(2).sum(-1).mean() / H
@@ -48,14 +50,23 @@ with freeze_params(pred):
 # Scale-free smooth self-gating (attenuates z=0 cold-start trap; works down to K=7)
 g = torch.sigmoid(20.0 * (0.90 - loss_cf.detach() / math.log(1 + K)))
 loss_enc = loss_cf + (lam_anc * g) * loss_anc + (beta * g) * z_seq[:, 0].pow(2).sum(-1).mean()
+loss = loss_pred + loss_enc
 ```
 
-Or import directly:
+### Install & Drop-In Usage
+
+```bash
+pip install git+https://github.com/michielkosters/ace-jepa.git
+# Or for local development + tests:
+git clone https://github.com/michielkosters/ace-jepa.git && cd ace-jepa && pip install -e ".[dev]"
+```
 
 ```python
 from ace_jepa import ace_jepa_loss
 
+# Automatically applies the scale-invariant (tau/D, beta*D) scaling law
 loss, metrics = ace_jepa_loss(enc, pred, x_seq, a_seq, n_neg=63)
+loss.backward()
 ```
 
 ---
@@ -73,6 +84,8 @@ loss, metrics = ace_jepa_loss(enc, pred, x_seq, a_seq, n_neg=63)
 | **Official `OGBench-Cube` + DAVIS-2017** (3D Causal Mass / MPC) | `25.7% / 21.4%` | `26.7% / 28.4%` | `39.5% / 70.1%` | **`46.1%` (best) / `60.6%`** (**`2.83×`** LeWM) |
 | **Official Real-World `DROID` `224×224`** (6-DoF Arm / Full / Rank@1) | `0.166 / 0.147 / 3.1%` | — | `0.284 / 0.258 / 12.0%` | **`0.422 / 0.374 / 12.0%`** (**`2.54×`** LeWM) |
 
+*Legend: `Sel.` = Tier-2 Causal Selectivity ($R^2_{\mathrm{haz}} - R^2_{\mathrm{dist}}$); `T2` = Tier-2 T-block $R^2$; `5s Cayley` = 5-seed matched contractive Cayley predictor; `Rank@1` = 1-of-32 multi-step counterfactual action ranking (chance = `3.1%`); `—` = not evaluated in that regime.*
+
 <p align="center">
   <img src="paper/fig_ogbench_attention.png" width="95%" alt="3D Emergent Causal Attention on OGBench-Cube + DAVIS-2017" />
 </p>
@@ -83,37 +96,46 @@ loss, metrics = ace_jepa_loss(enc, pred, x_seq, a_seq, n_neg=63)
 
 ```text
 ace-jepa/
-├── ace_jepa/           # Standalone 12-line drop-in PyTorch implementation (loss.py)
+├── ace_jepa/           # Standalone 12-line drop-in PyTorch package (loss.py)
+├── examples/           # 40-line minimal runnable example using ace_jepa_loss
+├── tests/              # Pytest unit test suite (gradient routing, edge cases, scaling)
 ├── paper/              # Full 17-page manuscript (main.pdf, main.tex, preprint.sty, figures)
-├── experiments/        # Reproducible experiment scripts (Linear-Gaussian, Hazard, Swimmer, Push-T 112/224, OGBench-Cube, DAVIS, DROID)
+├── experiments/        # Reproducible benchmark scripts + Table-to-JSON map (experiments/README.md)
 └── results/            # Complete raw multi-seed JSON logs backing every table in the paper
 ```
 
-## Quickstart
+## Quickstart & Reproducibility
 
 ```bash
-pip install -r requirements.txt
+# 1. Install package + run unit tests and 3-second Linear-Gaussian verification
+pip install -e ".[dev]"
+pytest -v
+python examples/minimal_train.py
 
-# 1. Exact Linear-Gaussian theory verification (5 seconds on CPU/MPS/GPU)
-python experiments/verify_cfjepa_theory.py
-
-# 2. Official OGBench-Cube (Clean + DAVIS-2017 3D manipulation, ~10 min on Apple Silicon MPS / GPU)
-python experiments/exp16_ogbench_cube_mps.py
+# 2. Install full experiment dependencies (see experiments/README.md for OGBench-Cube)
+pip install -e ".[experiments]"
 
 # 3. Real-World DROID 224x224 scaling (lerobot/droid_100, ~3 min on Apple Silicon MPS / GPU)
 python experiments/exp14_droid_scaling_224_mps.py
 
-# 4. 224x224 Clean + Natural-Video Push-T closed-loop visual MPC (Colab T4 / GPU)
+# 4. 224x224 Clean + Natural-Video Push-T closed-loop visual MPC (GPU)
 python experiments/exp15_pusht_224_colab.py
+
+# 5. Official OGBench-Cube (Clean + DAVIS-2017 3D manipulation, ~10 min on MPS / GPU)
+#    Requires: pip install --no-deps ogbench dm-control && pip install dm-env dm-tree pyopengl glfw absl-py lxml pyparsing scipy protobuf
+python experiments/exp16_ogbench_cube_mps.py
 ```
+
+See [experiments/README.md](experiments/README.md) for the complete Paper Table / Figure $\to$ Script $\to$ JSON mapping.
 
 ## Citation
 
 ```bibtex
-@misc{acejepa2026,
+@misc{kosters2026acejepa,
+  author = {Kosters, Michiel},
   title  = {ACE-JEPA: Resolving the Predictability--Controllability Dilemma via Action-Counterfactual Energy World Modeling},
   year   = {2026},
-  note   = {Working research manuscript, \url{https://github.com/michielkosters/ace-jepa}}
+  url    = {https://github.com/michielkosters/ace-jepa}
 }
 ```
 

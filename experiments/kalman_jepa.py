@@ -42,7 +42,7 @@ from eval import evaluate_mpc, evaluate_probes_and_rank
 from models import ConvEncoder, InverseDynamicsHead
 
 
-OUT_DIR = Path("/Users/michiel/Developer/play/jepa/exp_predictability_shortcut")
+OUT_DIR = Path(__file__).resolve().parent.parent / "results"
 
 
 def set_seed(seed: int) -> None:
