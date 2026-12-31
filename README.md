@@ -27,6 +27,19 @@
 2. **Inverse-Dynamics Methods (`ACRO`, `Action-NCE`) suffer *Controllability Blindness*:** Separate inverse-dynamics heads recover controllable agents (Tier 1) in simple scenes, yet discard causally coupled exogenous hazards (Tier 2) and degrade under rich photographic clutter.
 3. **Pixel-Reconstruction Models (`Iso-Dream`, `TIA`) suffer *Pixel-Area Bias*:** Pixel decoders spend capacity on high-area background distractors (`0.993` distractor $R^2$ on the Hazard Arena) and cannot operate natively on frozen ViT patch tokens.
 
+## Why It Works (Theory & The Two Geometric Traps)
+
+- **Exact Per-Sample Distractor Cancellation (Theorem 1):** Because acausal distractors ignore action interventions, the forward predictor's distractor prediction is identical across true and counterfactual actions—so distractor error cancels *identically per sample* in the counterfactual InfoNCE logit difference, even under non-Gaussian contact dynamics.
+- **Tier-1 + Tier-2 Causal Completeness (Theorem 1):** Unlike separate inverse-dynamics heads (`ACRO`, `Action-NCE`) that discard uncontrollable hazards, routing action contrast directly through the forward predictor preserves both controllable states (Tier 1) and exogenous hazards/objects that causally perturb the agent (Tier 2).
+- **Resolving Two Geometric Traps (Proposition 1):** Naive forward-energy InfoNCE fails due to **(1) a cold-start absorbing attractor at $z \equiv 0$** and **(2) quadratic norm cancellation** causing unbounded encoder overshoot. A single smooth scale-free self-gate $g(t) = \sigma(20(0.90 - \mathcal{L}_{\mathrm{CF}}/\ln(1+K)))$ plus positive anchor eliminates both—validated directly by ablations on the 32×32 Hazard Arena:
+
+| Ablation (3-Seed Hazard Arena, 30 ep) | Distractor $R^2$ ($\downarrow$) | Tier-2 Hazard $R^2$ ($\uparrow$) | Closed-Loop MPC ($\uparrow$) |
+| --- | :---: | :---: | :---: |
+| **`ACE-JEPA` (Full, Smooth Gate)** | `0.082 ± 0.027` | **`0.547 ± 0.121`** | **`100.0 ± 0.0%`** |
+| `w/o Self-Gating` (Trap 1: $z \equiv 0$ collapse) | `0.878 ± 0.038` | `0.270 ± 0.325` | `2.7 ± 3.1%` |
+| `w/o Positive Anchor` (Trap 2: norm overshoot) | `0.082 ± 0.023` | `0.492 ± 0.040` | `60.7 ± 35.8%` |
+| `w/o Gaussian IB` ($\beta = 0$: `4.25×` leakage) | `0.251 ± 0.025` | `0.578 ± 0.043` | `99.3 ± 1.2%` |
+
 ## The 12-Line Drop-In Objective
 
 ACE-JEPA trains an unbiased forward predictor $P_\phi$ on detached latents while training the encoder $E_\theta$ via **Counterfactual Action-Contrastive InfoNCE** routed directly through the frozen Euclidean energy of $P_\phi$, paired with a smooth scale-free self-gated positive anchor and minimal-rate Gaussian bottleneck:
@@ -93,6 +106,8 @@ loss.backward()
 | **Official Real-World `DROID` `224×224`** (6-DoF Arm / Full / Rank@1) | `0.166 / 0.147 / 3.1%` | — | `0.284 / 0.258 / 12.0%` | **`0.422 / 0.374 / 12.0%`** (**`2.54×`** LeWM) |
 
 *Legend: `Sel.` = Tier-2 Causal Selectivity ($R^2_{\mathrm{haz}} - R^2_{\mathrm{dist}}$); `T2` = Tier-2 T-block $R^2$; `5s Cayley` = 5-seed matched contractive Cayley predictor; `Rank@1` = 1-of-32 multi-step counterfactual action ranking (chance = `3.1%`); `—` = not evaluated in that regime.*
+
+> **Honest Trade-Offs & Scope:** Consistent with Theorem 1, on **pure Tier-1** regimes (`OGBench-Cube` Clean `84.5%` vs. `87.3%` and DAVIS `60.6%` vs. `70.1%`, `HalfCheetah` parity), separate-head `Action-NCE+IB` matches or slightly edges `ACE-JEPA`, and `DROID` $224{\times}224$ `Rank@1` ties at `12.0%`. `ACE-JEPA` removes all auxiliary inverse-dynamics networks, achieves the highest 3D causal attention mass (`46.1%`), beats `LeWM` by `2.5–2.8×` across the board, and dominates `Action-NCE+IB` by `1.5–4.2×` whenever **Tier-2 hazards or cluttered contact** govern the task (`Hazard Arena`, `3D Swimmer`, `224×224` Natural-Video `Push-T`, and `DROID` 6-DoF arm pose). All experiments use compact datasets and frozen `DINOv2-Small` / scratch CNN backbones on single-GPU hardware (Apple Silicon MPS / Colab T4).
 
 <p align="center">
   <img src="paper/fig_ogbench_attention.png" width="95%" alt="3D Emergent Causal Attention on OGBench-Cube + DAVIS-2017" />
