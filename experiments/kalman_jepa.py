@@ -18,8 +18,8 @@ Decomposes the 32D latent z_t = [z_t^c (d_c=8), z_t^e (d_e=24)] into:
      for multi-step Latent-MPC rollouts without ever creating a predictability shortcut.
 
 Saves:
-  - /Users/michiel/Developer/play/jepa/exp_predictability_shortcut/kalman_results.json
-  - /Users/michiel/Developer/play/jepa/exp_predictability_shortcut/kalman_results.png
+  - results/kalman_results.json
+  - results/kalman_results.png
 """
 
 from __future__ import annotations

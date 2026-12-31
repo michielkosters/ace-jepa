@@ -4,7 +4,6 @@ Directly uses ``from ace_jepa import ace_jepa_loss`` and runs in ~3 seconds on C
 """
 from __future__ import annotations
 
-import numpy as np
 import torch
 import torch.nn as nn
 
@@ -43,13 +42,12 @@ def main():
         opt.step()
 
     with torch.no_grad():
-        Z = enc(s0).numpy()
-        S = s0.numpy()
-        r2 = []
-        for j in range(3):
-            w = np.linalg.lstsq(Z, S[:, j], rcond=None)[0]
-            pred_j = Z @ w
-            r2.append(1.0 - np.sum((S[:, j] - pred_j) ** 2) / np.sum((S[:, j] - S[:, j].mean()) ** 2))
+        Z = enc(s0)
+        W = torch.linalg.lstsq(Z, s0).solution
+        pred_s = Z @ W
+        ss_res = (s0 - pred_s).pow(2).sum(dim=0)
+        ss_tot = (s0 - s0.mean(dim=0, keepdim=True)).pow(2).sum(dim=0)
+        r2 = (1.0 - ss_res / ss_tot).tolist()
     print(f"ACE-JEPA Linear-Gaussian Verification -> Tier-1 c R^2={r2[0]:.4f} | Tier-2 e R^2={r2[1]:.4f} | Slow Distractor d R^2={r2[2]:.4f}")
 
 
