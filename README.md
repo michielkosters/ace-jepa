@@ -17,7 +17,7 @@
   <img src="paper/fig_attention_hero.png" width="95%" alt="Emergent Causal Object Attention on Natural-Video Push-T" />
 </p>
 
-**ACE-JEPA (Action-Counterfactual Energy JEPA)** is a minimal, **12-line drop-in objective** for Joint-Embedding Predictive Architectures (JEPAs) that resolves the **Predictability–Controllability Dilemma** using **one encoder**, **one unbiased forward world model**, and **two loss terms**—with **zero pixel decoders, zero object slots, zero auxiliary inverse-dynamics heads, and zero EMA**.
+**ACE-JEPA (Action-Counterfactual Energy JEPA)** is a minimal, **compact (~20-line) drop-in objective** for Joint-Embedding Predictive Architectures (JEPAs) that resolves the **Predictability–Controllability Dilemma** using **one encoder**, **one unbiased forward world model**, and **two loss terms**—with **zero pixel decoders, zero object slots, zero auxiliary inverse-dynamics heads, and zero EMA**.
 
 ---
 
@@ -38,9 +38,9 @@
 | **`ACE-JEPA` (Full, Smooth Gate)** | `0.082 ± 0.027` | **`0.547 ± 0.121`** | **`100.0 ± 0.0%`** |
 | `w/o Self-Gating` (Trap 1: $z \equiv 0$ collapse) | `0.878 ± 0.038` | `0.270 ± 0.325` | `2.7 ± 3.1%` |
 | `w/o Positive Anchor` (Trap 2: norm overshoot) | `0.082 ± 0.023` | `0.492 ± 0.040` | `60.7 ± 35.8%` |
-| `w/o Gaussian IB` ($\beta = 0$: `4.25×` leakage) | `0.251 ± 0.025` | `0.578 ± 0.043` | `99.3 ± 1.2%` |
+| `w/o Gaussian IB` ($\beta = 0$: `3.06×` leakage vs. Smooth Gate, `4.25×` vs. `exp5` baseline `0.059`) | `0.251 ± 0.025` | `0.578 ± 0.096` | `99.3 ± 1.2%` |
 
-## The 12-Line Drop-In Objective
+## The Compact Drop-In Objective
 
 ACE-JEPA trains an unbiased forward predictor $P_\phi$ on detached latents while training the encoder $E_\theta$ via **Counterfactual Action-Contrastive InfoNCE** routed directly through the frozen Euclidean energy of $P_\phi$, paired with a smooth scale-free self-gated positive anchor and minimal-rate Gaussian bottleneck:
 
@@ -94,15 +94,15 @@ loss.backward()
 
 ## Headline Results (All 8 Regimes, Verified Raw JSONs in `results/`)
 
-| Benchmark Regime | `LeWM` (SIGReg) | `ACRO` (InvDyn) | `Action-NCE + IB` | **`ACE-JEPA` (12 Lines, Ours)** |
+| Benchmark Regime | `LeWM` (SIGReg) | `ACRO` (InvDyn) | `Action-NCE + IB` | **`ACE-JEPA` (Ours)** |
 | --- | :---: | :---: | :---: | :---: |
 | **Linear-Gaussian MDP** (`c / e / d` $R^2$) | `0.27 / 0.74 / 1.00` | — | — | **`1.000 / 1.000 / 0.000`** |
 | **Hazard Arena** (Tier-2 Sel. / MPC) | `-1.004 / 14.7%` | `+0.133 / 100.0%` | `+0.252 / 99.3%` | **`+0.465 / 100.0%`** |
 | **3D MuJoCo `Swimmer-v5` + Hazard** (5s Cayley, Haz. $R^2$ / MPC) | `0.021 / 1.448` | `0.179 / 1.189` | — | **`0.418 / 1.100`** ($p=0.0044$) |
 | **`Push-T` `224×224` Clean** (Pusher / T-Block / MPC Prog.) | `0.797 / 0.677 / 18.5%` | — | — | **`0.996 / 0.660 / 48.7%`** (**`2.63×`**) |
 | **`Push-T` `224×224` Natural-Video** (Pusher / T-Block / MPC Prog.) | `0.027 / -0.128 / 16.4%` | `0.073 / -0.012 / 17.1%` | `0.231 / 0.085 / 20.0%` | **`0.961 / 0.355 / 41.3%`** (**`4.16×`** T2) |
-| **Official `OGBench-Cube` Clean** (3D EE / Cube / MPC Prog.) | `0.405 / 0.235 / 32.5%` | — | `0.766 / 0.463 / 87.3%` | **`0.754 / 0.423 / 84.5%`** (**`2.60×`** LeWM) |
-| **Official `OGBench-Cube` + DAVIS-2017** (3D Causal Mass / MPC) | `25.7% / 21.4%` | `26.7% / 28.4%` | `39.5% / 70.1%` | **`46.1%` (best) / `60.6%`** (**`2.83×`** LeWM) |
+| **Official `OGBench-Cube` Clean** (3D EE / Cube / EE MPC) | `0.405 / 0.235 / 32.5%` | — | `0.766 / 0.463 / 87.3%` | **`0.754 / 0.423 / 84.5%`** (**`2.60×`** LeWM) |
+| **Official `OGBench-Cube` + DAVIS-2017** (3D Causal Mass / EE MPC) | `25.7% / 21.4%` | `26.7% / 28.4%` | `39.5% / 70.1%` | **`46.1%` (best) / `60.6%`** (**`2.83×`** LeWM) |
 | **Official Real-World `DROID` `224×224`** (6-DoF Arm / Full / Rank@1) | `0.166 / 0.147 / 3.1%` | — | `0.284 / 0.258 / 12.0%` | **`0.422 / 0.374 / 12.0%`** (**`2.54×`** LeWM) |
 
 *Legend: `Sel.` = Tier-2 Causal Selectivity ($R^2_{\mathrm{haz}} - R^2_{\mathrm{dist}}$); `T2` = Tier-2 T-block $R^2$; `5s Cayley` = 5-seed matched contractive Cayley predictor; `Rank@1` = 1-of-32 multi-step counterfactual action ranking (chance = `3.1%`); `—` = not evaluated in that regime.*
@@ -119,7 +119,7 @@ loss.backward()
 
 ```text
 ace-jepa/
-├── ace_jepa/           # Standalone 12-line drop-in PyTorch package (loss.py)
+├── ace_jepa/           # Standalone compact drop-in PyTorch package (loss.py)
 ├── examples/           # 40-line minimal runnable example using ace_jepa_loss
 ├── tests/              # Pytest unit test suite (gradient routing, edge cases, scaling)
 ├── paper/              # Full 17-page manuscript (main.pdf, main.tex, preprint.sty, figures)
