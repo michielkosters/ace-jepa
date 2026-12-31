@@ -1,0 +1,82 @@
+{
+  "raw": [
+    {
+      "seed": 0,
+      "distractor_r2": 0.9916205428837248,
+      "agent_r2": 0.9951106657051934,
+      "hazard_r2": 0.3664938415313381,
+      "proximity_r2": 0.27359728321087395,
+      "collision_r2": 0.13308136554687366,
+      "collision_auroc": 0.7416963337139806,
+      "effective_rank": 17.404772196486622,
+      "latent_std": 0.8961815999082936,
+      "mpc_success_rate": 1.0,
+      "mpc_collision_rate": 0.41133004926108374,
+      "mpc_mean_final_dist": 0.09721440192312002,
+      "causal_selectivity": -0.6251267013523867,
+      "train_sec": 11.0
+    },
+    {
+      "seed": 1,
+      "distractor_r2": 0.992314629288034,
+      "agent_r2": 0.9959359974619586,
+      "hazard_r2": 0.23309354393178083,
+      "proximity_r2": 0.14362767683700384,
+      "collision_r2": 0.05541673665979596,
+      "collision_auroc": 0.6698838521393942,
+      "effective_rank": 16.663995344386542,
+      "latent_std": 0.749917894402399,
+      "mpc_success_rate": 0.98,
+      "mpc_collision_rate": 0.4656319290465632,
+      "mpc_mean_final_dist": 0.10679219618439674,
+      "causal_selectivity": -0.7592210853562532,
+      "train_sec": 11.5
+    },
+    {
+      "seed": 2,
+      "distractor_r2": 0.9941955222811589,
+      "agent_r2": 0.9953737242118778,
+      "hazard_r2": 0.25940123413970384,
+      "proximity_r2": 0.1629762810349885,
+      "collision_r2": 0.08432545560574534,
+      "collision_auroc": 0.6968052581889113,
+      "effective_rank": 16.077104874166245,
+      "latent_std": 0.889624571852362,
+      "mpc_success_rate": 1.0,
+      "mpc_collision_rate": 0.42410714285714285,
+      "mpc_mean_final_dist": 0.09321522053331137,
+      "causal_selectivity": -0.7347942881414551,
+      "train_sec": 11.4
+    }
+  ],
+  "summary": {
+    "distractor_r2": {
+      "mean": 0.9927102314843058,
+      "std": 0.0013322933414131803
+    },
+    "agent_r2": {
+      "mean": 0.9954734624596765,
+      "std": 0.000421608723506506
+    },
+    "hazard_r2": {
+      "mean": 0.2863295398676076,
+      "std": 0.07065946565708096
+    },
+    "collision_auroc": {
+      "mean": 0.7027951480140953,
+      "std": 0.03627901890298939
+    },
+    "mpc_success_rate": {
+      "mean": 0.9933333333333333,
+      "std": 0.011547005383792525
+    },
+    "causal_selectivity": {
+      "mean": -0.7063806916166984,
+      "std": 0.07142006234908967
+    },
+    "train_sec": {
+      "mean": 11.299999999999999,
+      "std": 0.26457513110645914
+    }
+  }
+}

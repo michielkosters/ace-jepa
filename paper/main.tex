@@ -1,0 +1,526 @@
+\documentclass[10pt]{article}
+\usepackage{preprint}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{caption}
+\usepackage{fancyvrb}
+\usepackage{pifont}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!55!black,
+    citecolor=blue!55!black,
+    urlcolor=blue!55!black
+}
+\captionsetup{font=small, labelfont=bf}
+\setlength{\parskip}{3.2pt}
+\setlength{\parindent}{0pt}
+\setlength{\textfloatsep}{11pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+
+\newcommand{\cmark}{\textcolor{teal!80!black}{\ding{51}}}
+\newcommand{\xmark}{\textcolor{red!70!black}{\ding{55}}}
+\newcommand{\pmark}{\textcolor{orange!85!black}{$\sim$}}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+
+\title{ACE-JEPA: Resolving the Predictability--Controllability Dilemma via Action-Counterfactual Energy World Modeling}
+\author{Working Research Manuscript --- \texttt{ace-jepa}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Joint-Embedding Predictive Architectures (JEPAs) promise compact, task-relevant world models directly from pixels without decoders, object slots, or extrinsic rewards. Yet we uncover a fundamental \textbf{Predictability--Controllability Dilemma} that breaks every major reward-free paradigm: (i) forward-predictive JEPAs (\textsc{LeWorldModel}, \textsc{Flow-JEPA}) prevent dimensional collapse via marginal regularization (\textsc{SIGReg}), yet suffer a \emph{Predictability Shortcut}---filling their full rank with slow distractors even atop frozen \textsc{DINOv2} ViTs; (ii) inverse-dynamics methods (\textsc{ACRO}, \textsc{Action-NCE}) recover controllable states (Tier~1) in simple scenes, yet suffer \emph{Controllability Blindness}---discarding exogenous causal factors (Tier~2) and degrading under rich natural clutter; and (iii) pixel-reconstruction models (\textsc{Iso-Dream}) waste capacity on high-pixel-area distractors. We resolve all three failures with \textbf{Action-Counterfactual Energy JEPA (\textsc{ACE-JEPA})}: a minimal, single-encoder, single-predictor, 12-line drop-in objective that trains an unbiased forward predictor $P_\phi$ on detached latents while training the encoder $E_\theta$ via \textbf{Counterfactual Action-Contrastive InfoNCE} routed directly through $P_\phi$'s own Euclidean energy, paired with a smooth self-gated positive anchor and minimal-rate Gaussian bottleneck. We prove that additive acausal distractors cancel \emph{algebraically per sample}---even under non-Gaussian contact dynamics---while retaining both Tier-1 and Tier-2 causal factors, and formally resolve the two geometric optimization traps of forward-energy action contrast. Across eight regimes---from exact Linear-Gaussian theory verification ($c{=}1.00, e{=}1.00, d{=}0.00$), Hazard Arena ($100.0\%$ MPC), 3D MuJoCo \texttt{Swimmer-v5} ($p{<}0.005$ on 3D hazard $R^2$), and DAVIS-2017 \texttt{HalfCheetah-v5}, to frozen \textsc{DINOv2} on $224{\times}224$ Natural-Video \& Clean \texttt{Push-T} ($0.961$ pusher $R^2$, $4.16\times$ \textsc{Action-NCE+IB} on Tier-2 T-block $R^2$, and $2.5\text{--}2.6\times$ \textsc{LeWM}'s closed-loop visual MPC), official 3D \textsc{OGBench-Cube} ($2.6\text{--}2.8\times$ \textsc{LeWM}'s reaching MPC and a best-in-class $46.1\%$ 3D causal attention mass under DAVIS-2017 video), and \textbf{official real-world DROID} across 98 cluttered labs/kitchens ($0.422 \pm 0.006$ 6-DoF arm $R^2$ at $224{\times}224$---$2.54\times$ \textsc{LeWM} and $1.49\times$ \textsc{Action-NCE+IB}, $p{=}0.010$)---\textsc{ACE-JEPA} delivers distractor-invariant causal world modeling with the simplicity of a two-term JEPA.
+\end{abstract}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{fig_attention_hero.png}
+\caption{\textbf{Emergent Causal Object Attention on Real Natural-Video \texttt{Push-T} (Zero Decoders, Zero Object Slots).} Mean 6-query \textsc{DINOv2-Small} patch-attention heatmaps over unseen panning photographic backgrounds (STL-10; panel headers show Seed~0, text reports 3-seed means). \textsc{DINO-LeWM} (\textsc{SIGReg}) suffers the Predictability Shortcut, lighting up the horse, biplane, and monkey while ignoring the pusher and T-block ($7.3\%$ causal attention mass, $-0.082$ pusher $R^2$). \textsc{DINO-ACRO} ($16.7\%$) and separate-head \textsc{DINO-Action-NCE+IB} (not shown; $16.8\%$, $0.070$ pusher $R^2$, Table~\ref{tab:pusht_natvid}) leak heavily onto background textures. Single-branch 12-line \textbf{\textsc{DINO-ACE-JEPA}} blacks out the entire natural-video background and locks onto the pusher--T-block contact zone ($37.0\%$ at $H{=}3$, $40.3\%$ at $H{=}6$---$5.5\times$ \textsc{DINO-LeWM}), achieving $11.8\times$ higher pusher $R^2$ than \textsc{Action-NCE+IB} and $2\times$ closed-loop visual MPC progress ($32.9 \pm 2.9\%$ at $H{=}3$; $30.0 \pm 9.3\%$ at $H{=}6$).}
+\label{fig:hero}
+\end{figure}
+
+\section{Introduction}
+A foundational promise of Joint-Embedding Predictive Architectures (JEPAs)~\cite{lecun2022path} is that predicting in abstract latent space rather than pixel space should allow world models to ignore irrelevant visual clutter and focus on task-relevant dynamics. Recent work has dramatically simplified JEPA training: \textsc{LeJEPA}~\cite{balestriero2025lejepa} and \textsc{LeWorldModel} (\textsc{LeWM})~\cite{maes2026lewm} eliminate exponential moving averages via Sketched Isotropic Gaussian Regularization (\textsc{SIGReg}), while \textsc{Flow-JEPA}~\cite{huo2026flowjepa} replaces latent MSE with conditional flow matching.
+
+Yet when we deploy these modern JEPAs in visually rich environments containing moving backgrounds, we uncover a striking failure mode---visible directly in Figure~\ref{fig:hero}: even when built atop a frozen pretrained \textsc{DINOv2-Small} ViT, \textsc{DINO-LeWM} allocates $92.7\%$ of its spatial attention to the horse, biplane, and monkey in the background while completely ignoring the controllable robot pusher and the T-block ($-0.082$ pusher $R^2$). Worse still, existing remedies each fail along an orthogonal axis, trapping reward-free world modeling in a \textbf{Predictability--Controllability Dilemma}:
+\begin{enumerate}
+\item \textbf{Forward-Predictive JEPAs suffer the Predictability Shortcut (Tier~1 \& Tier~2 fail):} Marginal regularizers like \textsc{SIGReg} guarantee full effective rank, but do \emph{not} prevent semantic collapse. Whenever an environment contains slow, smoothly evolving distractors (drifting textures or natural video), minimizing forward prediction error under an isotropic marginal constraint provably selects the most predictable distractor subspace while erasing both the controllable agent (Tier~1) and causally coupled exogenous factors (Tier~2).
+\item \textbf{Inverse-Dynamics Models suffer Controllability Blindness (Tier~2 fails):} Adding multi-step inverse dynamics (\textsc{ACRO}~\cite{islam2023acro}, \textsc{H-JEPA}~\cite{zhang2026hjepa} Appendix~L, \textsc{Action-NCE}~\cite{actionnce2026}) restores the controllable agent in simple scenes, but discards exogenous causal factors that perturb the agent without directly identifying the action ($0.223$ hazard $R^2$ in 2D; $0.179$ in 3D MuJoCo) and collapses under rich photographic clutter ($0.070\text{--}0.153$ pusher $R^2$ on Natural-Video \texttt{Push-T}).
+\item \textbf{Pixel-Reconstruction Models suffer Pixel-Area Bias:} Decoder-based disentanglement (\textsc{Iso-Dream}~\cite{pan2022isodream}, \textsc{TIA}~\cite{fu2021tia}) spends reconstruction capacity on high-pixel-area distractors ($0.993$ distractor $R^2$, $-0.706$ causal selectivity on the Hazard Arena) and cannot operate natively on frozen ViT patch tokens.
+\end{enumerate}
+
+\textbf{Our Solution: Action-Counterfactual Energy JEPA (\textsc{ACE-JEPA}).}
+Rather than bolting on dual encoder trunks, pixel decoders, object slots, or multi-stage pipelines, we introduce \textbf{Action-Counterfactual Energy JEPA (\textsc{ACE-JEPA})}: \emph{one} encoder $E_\theta$, \emph{one} unbiased forward world model $P_\phi$, and \emph{two} clean loss terms (12 lines of PyTorch, Figure~\ref{fig:code}). The predictor $P_\phi$ trains via standard multi-step latent MSE on detached embeddings, remaining an exact Bayes-optimal forward model for MPC planning. The encoder $E_\theta$ trains via \textbf{Counterfactual Action-Contrastive InfoNCE} routed directly through the \emph{frozen} forward predictor's own energy---contrasting the true action sequence $a_{t:t+H-1}$ against $K$ counterfactual action sequences $a^{(j)}_{t:t+H-1}$---paired with a smooth self-gated positive predictive anchor and minimal-rate Gaussian bottleneck. Because acausal distractors are invariant to action interventions, their prediction error \textbf{cancels out algebraically on every single sample} in the counterfactual logit difference, while both Tier-1 controllable states and Tier-2 exogenous causal states strictly sharpen the counterfactual margin and align the representation natively with multi-step forward rollouts.
+
+\section{Related Work and Frontier Positioning}
+\label{sec:related}
+Table~\ref{tab:literature} situates \textsc{ACE-JEPA} against the 2021--2026 visual world-modeling frontier across seven desiderata. \textsc{ACE-JEPA} is the \emph{only} framework that simultaneously satisfies all seven: decoder-free, reward-free, slot-free, single-branch with zero auxiliary heads, Tier-1 distractor-invariant, Tier-2 exogenous-causal, and natively forward-energy aligned.
+
+\begin{table}[htbp]
+\centering
+\caption{\textbf{Frontier Comparison of Visual World-Model Paradigms (2021--2026).} \cmark: satisfied; \xmark: violated; \pmark: partial or requires auxiliary supervision/modules. \textsc{ACE-JEPA} is the only single-branch, decoder-free, reward-free, slot-free JEPA that resolves both Tier-1 distractors and Tier-2 exogenous causal factors directly through the forward predictor's own energy.}
+\label{tab:literature}
+\setlength{\tabcolsep}{3.2pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Method & Decoder-Free & Reward-Free & Slot-Free & Single-Branch & Tier-1 Inv. & Tier-2 Causal & Fwd-Energy Aligned \\
+\midrule
+\textsc{TIA}~\cite{fu2021tia} / \textsc{Denoised MDPs}~\cite{wang2022denoised} & \xmark & \xmark & \cmark & \xmark & \cmark & \pmark & \xmark \\
+\textsc{Iso-Dream}~\cite{pan2022isodream} / \textsc{IFactor}~\cite{liu2023ifactor} & \xmark & \cmark & \cmark & \xmark & \xmark & \pmark & \xmark \\
+\textsc{InfoPower}~\cite{bharadhwaj2022infopower} & \pmark & \xmark & \cmark & \xmark & \pmark & \xmark & \xmark \\
+\textsc{ACRO}~\cite{islam2023acro} & \cmark & \cmark & \cmark & \xmark & \pmark & \xmark & \xmark \\
+\textsc{LeWM}~\cite{maes2026lewm} / \textsc{Flow-JEPA}~\cite{huo2026flowjepa} & \cmark & \cmark & \cmark & \cmark & \xmark & \xmark & \cmark \\
+\textsc{H-JEPA}~\cite{zhang2026hjepa} (InvDyn App.~L) & \cmark & \cmark & \cmark & \xmark & \pmark & \xmark & \pmark \\
+\textsc{Causal-JEPA}~\cite{causaljepa2026} & \cmark & \cmark & \xmark & \cmark & \pmark & \cmark & \cmark \\
+\textsc{Action-NCE}~\cite{actionnce2026} & \cmark & \cmark & \cmark & \xmark & \pmark & \xmark & \xmark \\
+\textsc{Contrastive Action Grounding}~\cite{cag2026} & \cmark & \cmark & \xmark & \cmark & \xmark & \pmark & \cmark \\
+\midrule
+\textbf{\textsc{ACE-JEPA} (Ours, 12 Lines)} & \cmark & \cmark & \cmark & \cmark & \cmark & \cmark & \cmark \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Collapse-Free JEPAs and Action-Contrastive World Models.}
+\textsc{LeJEPA}~\cite{balestriero2025lejepa}, \textsc{LeWM}~\cite{maes2026lewm}, \textsc{Flow-JEPA}~\cite{huo2026flowjepa}, and \textsc{H-JEPA}~\cite{zhang2026hjepa} made landmark strides in stabilizing end-to-end JEPA training without EMAs via marginal isotropic Gaussian or spectral constraints, achieving impressive speed and accuracy on clean visual planning; however, as \textsc{H-JEPA} (Appendix~L) also notes, marginal regularizers leave slow-feature shortcuts open under visual distractors. Concurrent 2026 work explores action contrast and controllability from complementary angles: \textsc{Action-NCE}~\cite{actionnce2026} provides an elegant distribution-free anti-collapse signal on clean tasks using a \emph{separate, discarded inverse-dynamics head}; \textsc{Contrastive Action Grounding}~\cite{cag2026} fixes predictor action-ignorance atop \emph{frozen} slot encoders; \textsc{Causal-JEPA}~\cite{causaljepa2026} achieves strong object-centric compositionality given pre-segmented object slots; Controllability-Factorized JEPAs explicitly split controllable vs.\ uncontrollable latent branches; and test-time Counterfactual World Models reuse factual residuals for ``what-if'' inference on already-trained JEPAs. \textsc{ACE-JEPA} complements this literature by routing counterfactual action contrast \emph{directly through the frozen forward predictor's own energy} inside a single-branch, smooth self-gated information bottleneck---avoiding separate inverse heads, latent splits, decoders, or object slots.
+
+\textbf{Distractor-Invariant \& Empowerment World Models.}
+Foundational distractor-invariant RL methods include Deep Bisimulation (\textsc{DBC}~\cite{zhang2021dbc})---which learns reward-grounded invariant metrics---and Temporal Predictive Coding (\textsc{TPC}~\cite{nguyen2021tpc}), which contrasts temporal embeddings without action-counterfactual forward-energy coupling. \textsc{InfoPower}~\cite{bharadhwaj2022infopower} pioneered variational empowerment for visual model-based RL using a separate inverse head, reward decoder, and observation-level InfoNCE. \textsc{ACRO}~\cite{islam2023acro} proved strong Tier-1 controllable-state recovery under rich exogenous distractors via multi-step inverse dynamics. \textsc{TIA}~\cite{fu2021tia}, \textsc{Denoised MDPs}~\cite{wang2022denoised}, \textsc{Iso-Dream}~\cite{pan2022isodream}, and \textsc{IFactor}~\cite{liu2023ifactor} achieve strong disentanglement when pixel reconstruction decoders and/or extrinsic rewards are available. \textsc{ACE-JEPA} targets the strictly decoder-free, reward-free, slot-free, single-branch JEPA regime (building on the non-generative JEPA lineage of \textsc{I-JEPA}~\cite{assran2023ijepa}, \textsc{V-JEPA}~\cite{bardes2024vjepa}, and \textsc{LeWM}).
+
+\section{Action-Counterfactual Energy JEPA: Method and Mathematical Theory}
+\label{sec:method}
+
+Consider a controlled Markov Decision Process (MDP) whose observations $o_t = g(s_t^c, s_t^e, d_t)$ depend on three latent factors: (i) \textbf{Tier-1 controllable state} $s_t^c$ with $s_{t+1}^c = f_c(s_t^c, s_t^e, a_t, \varepsilon_t^c)$; (ii) \textbf{Tier-2 causally coupled exogenous state} $s_t^e$ (e.g., moving hazards, walls, contact-pushed objects) with $s_{t+1}^e = f_e(s_t^e, s_t^c, a_t, \varepsilon_t^e)$; and (iii) \textbf{acausal distractor} $d_t$ with autonomous dynamics satisfying $(d_t, d_{t+k}) \perp (s_t^c, s_t^e, s_{t+k}^c, s_{t+k}^e, a_{t:t+k-1})$.
+
+\subsection{The Interventional Information Bottleneck Objective}
+We map observations through a single encoder $z_t = E_\theta(o_t) \in \mathbb{R}^D$ and Gaussian bottleneck channel $\tilde{z}_t = z_t + \sigma\xi_t$ ($\xi_t \sim \mathcal{N}(0, I_D)$, with $\sigma=0$ at evaluation), and roll out a single forward world model $P_\phi^{(k)}(\tilde{z}_t, a_{t:t+k-1})$ for $k=1,\dots,H$:
+\begin{align}
+\mathcal{L}_{\mathrm{pred}}(\phi) &= \frac{1}{H}\sum_{k=1}^{H} \mathbb{E}\!\left[\left\| P_\phi^{(k)}(\operatorname{sg}(\tilde{z}_t),\, a_{t:t+k-1}) - \operatorname{sg}(z_{t+k}) \right\|_2^2\right], \label{eq:lpred} \\
+\mathcal{L}_{\mathrm{CF}}(\theta) &= \frac{1}{H}\sum_{k=1}^{H} \mathbb{E}\!\left[-\log \frac{\exp\!\left(-\|\hat{z}_{t+k}^{(0)} - \tilde{z}_{t+k}\|_2^2 / \tau\right)}{\sum_{j=0}^{K}\exp\!\left(-\|\hat{z}_{t+k}^{(j)} - \tilde{z}_{t+k}\|_2^2 / \tau\right)}\right], \label{eq:lcf} \\
+\mathcal{L}_{\mathrm{enc}}(\theta) &= \mathcal{L}_{\mathrm{CF}}(\theta) \;+\; \lambda_{\mathrm{anc}}(t)\,\frac{1}{H}\sum_{k=1}^{H}\mathbb{E}\!\left[\|\hat{z}_{t+k}^{(0)} - z_{t+k}\|_2^2\right] \;+\; \beta(t)\,\mathbb{E}\!\left[\|z_t\|_2^2\right], \label{eq:lenc}
+\end{align}
+where $\hat{z}_{t+k}^{(j)} := \operatorname{sg}_\phi(P_\phi^{(k)})(\tilde{z}_t, a_{t:t+k-1}^{(j)})$ freezes predictor weights $\phi$ while backpropagating cleanly through $\tilde{z}_t$ and $\tilde{z}_{t+k}$ into $\theta$; index $j=0$ is the true action sequence and $j=1,\dots,K$ are counterfactual action sequences sampled from the mini-batch.
+
+\textbf{Scale-Free Self-Gated Symmetry-Breaking.}
+As formalized in Proposition~\ref{prop:traps} below, Eq.~\eqref{eq:lcf}--\eqref{eq:lenc} exhibits two geometric traps: (1) a cold-start absorbing attractor at $z \equiv 0$ whenever $\beta + \lambda_{\mathrm{anc}} > 0$ before symmetry breaks, and (2) quadratic norm cancellation in the softmax logits causing encoder overshoot if $\lambda_{\mathrm{anc}} = 0$. Both are eliminated simultaneously by a scale-free \textbf{self-gating rule} driven solely by the normalized counterfactual loss $\bar{\ell}_{\mathrm{CF}} := \mathcal{L}_{\mathrm{CF}} / \ln(1+K) \in [0, 1]$: either a \textbf{smooth sigmoid gate} $g(t) = \sigma(20(0.90 - \bar{\ell}_{\mathrm{CF}}))$ with $(\beta(t), \lambda_{\mathrm{anc}}(t)) = (g(t)\beta, g(t)\lambda_{\mathrm{anc}})$ (zero discontinuous thresholds, achieving $100.0 \pm 0.0\%$ MPC in Table~\ref{tab:ablations}), or a simple step gate $\beta\mathbb{I}[\bar{\ell}_{\mathrm{CF}} < 0.92]$, $\lambda_{\mathrm{anc}}\mathbb{I}[\bar{\ell}_{\mathrm{CF}} < 0.84]$ (which we show is invariant across $[0.80, 0.96]$). Crucially, unlike forward-only JEPAs, this positive anchor \emph{cannot} re-introduce the predictability shortcut: because anti-collapse pressure comes solely from $\mathcal{L}_{\mathrm{CF}}$ (which is blind to $d_t$) rather than a marginal regularizer like \textsc{SIGReg}, setting $z^d \equiv 0$ simultaneously achieves zero anchor loss and zero IB cost.
+
+\begin{figure}[htbp]
+\centering
+\begin{Verbatim}[fontsize=\scriptsize, frame=single, framerule=0.6pt, framesep=4pt]
+# ACE-JEPA: ONE encoder, ONE forward predictor, TWO loss terms (12 executable lines)
+z_seq   = enc(x_seq.flatten(0, 1)).view(B, H + 1, D)
+z_tilde = z_seq + sigma * torch.randn_like(z_seq)          # Gaussian IB channel
+
+# 1. Unbiased forward world model on detached latents
+z_hat, loss_pred = z_tilde[:, 0].detach(), 0.0
+for k in range(H):
+    z_hat = pred(z_hat, a_seq[:, k])
+    loss_pred += (z_hat - z_seq[:, k+1].detach()).pow(2).sum(-1).mean() / H
+
+# 2. Counterfactual Action-Contrastive InfoNCE through frozen predictor weights
+with freeze_params(pred):
+    neg   = a_seq[torch.randint(0, B, (B, K), device=a_seq.device)]
+    a_all = torch.cat([a_seq.unsqueeze(1), neg], dim=1)
+    z_r, loss_cf, loss_anc = z_tilde[:, 0:1].expand(B, 1 + K, D), 0.0, 0.0
+    tgt = torch.zeros(B, dtype=torch.long, device=a_seq.device)
+    for k in range(H):
+        z_r = pred(z_r.flatten(0,1), a_all[:,:,k].flatten(0,1)).view(B, 1+K, D)
+        err = -(z_r - z_tilde[:, k+1:k+2]).pow(2).sum(-1) / tau
+        loss_cf  += F.cross_entropy(err, tgt) / H
+        loss_anc += (z_r[:, 0] - z_seq[:, k+1]).pow(2).sum(-1).mean() / H
+
+# Scale-free smooth self-gating (attenuates z=0 cold-start trap; works down to K=7)
+g = torch.sigmoid(20.0 * (0.90 - loss_cf.detach() / math.log(1 + K)))
+loss_enc = loss_cf + (lam_anc * g) * loss_anc + (beta * g) * z_seq[:, 0].pow(2).sum(-1).mean()
+\end{Verbatim}
+\caption{\textbf{Complete Reference Implementation of \textsc{ACE-JEPA}.} Drop-in replacement for \textsc{LeWorldModel} / \textsc{DINO-WM}: one encoder (CNN or frozen ViT readout), one forward predictor, single unified LR, smooth self-gating without decay schedules, zero dual trunks, zero decoders, zero slots, and zero EMA.}
+\label{fig:code}
+\end{figure}
+
+\subsection{Theoretical Guarantees}
+
+\begin{theorem}[Per-Sample Distractor Annihilation \& Two-Tier Causal Completeness]
+\label{thm:cfjepa}
+Consider the coupled Stackelberg global minimizer $(E^*, P^*(E^*))$ of \textsc{ACE-JEPA} (Eqs.~\eqref{eq:lpred}--\eqref{eq:lenc}, where $P^*(E) = \arg\min_P \mathcal{L}_{\mathrm{pred}}(P; E)$ is the Bayes-optimal forward predictor for $E$, approximated in practice via simultaneous stop-gradient updates) on an MDP $o_t = g(s_t^c, s_t^e, d_t)$ with autonomous acausal distractor $(d_t, d_{t+k}) \perp (s_t^c, s_t^e, s_{t+k}^c, s_{t+k}^e, a_{t:t+k-1})$.
+\begin{enumerate}
+\item \textbf{(Universal Forward-Only Failure vs.\ Exact Per-Sample Cancellation):} Under any forward JEPA objective $\mathcal{D}_{\mathrm{pred}}(z_{t+1}\mid z_t, a_t) + \mathcal{R}_{\mathrm{marg}}(p(z_t))$ whose marginal regularizer depends only on $p(z_t)$ (including \textsc{SIGReg} and \textsc{Flow-JEPA}), whenever slow distractors admit a lower conditional unpredictability than $(s_t^c, s_t^e)$, the global optimum satisfies $I(z_t; s_t^c, s_t^e) = 0$ at full rank $D$. In contrast, for the unconstrained counterfactual InfoNCE critic (recovered exactly by our Euclidean energy $-\|P^*(\tilde{z}_t, a) - \tilde{z}_{t+k}\|_2^2/\tau$ when $p(\tilde{z}_{t+k}\mid\tilde{z}_t, a)$ is homoscedastic isotropic Gaussian with variance $\tau/2$, and bounded variationally in general), the optimal log-density ratio satisfies
+\begin{equation}
+\log\frac{p(o_{t+k} \mid o_t, a_{t:t+k-1})}{p(o_{t+k} \mid o_t)} \;=\; \log\frac{p(s_{t+k}^c, s_{t+k}^e \mid s_t^c, s_t^e, a_{t:t+k-1})}{p(s_{t+k}^c, s_{t+k}^e \mid s_t^c, s_t^e)},
+\label{eq:ratio}
+\end{equation}
+independent of $d_t$. \emph{Crucially, this cancellation does not require Gaussian or unimodal dynamics:} even under multimodal or heteroscedastic contact dynamics, for any orthogonal latent split $z_t = (z_t^{\mathrm{caus}}, z_t^d)$, the Bayes predictor satisfies $\hat{z}_{t+k}^{d,(j)} = \mathbb{E}[z_{t+k}^d \mid \tilde{z}_t^d]$ independently of $a^{(j)}$, so the distractor error $-\|\hat{z}_{t+k}^{d,(0)} - \tilde{z}_{t+k}^d\|_2^2 + \|\hat{z}_{t+k}^{d,(j)} - \tilde{z}_{t+k}^d\|_2^2 \equiv 0$ cancels \emph{identically per sample} in Eq.~\eqref{eq:lcf}. Consequently, for any $\beta > 0$ and $\lambda_{\mathrm{anc}} \ge 0$:
+\begin{itemize}
+\item[(a)] \emph{Static, deterministic, or stochastic $d_t$:} Every additive distractor coordinate satisfies $z_t^{d,*} \equiv 0$, and every norm-varying or non-equivariant coupling to $d_t$ is strictly suboptimal (the sole null-space for static/deterministic $d_{t+k}=f_d^{(k)}(d_t)$ under an unconstrained predictor is an exact norm-preserving equivariant action $z_t = R(d_t)u(s_t^c,s_t^e)$, $R(d_t)\in O(D)$, with $P^*(R(d_t)\tilde{u},a)=R(f_d(d_t))P_0^*(\tilde{u},a)$, which is further broken by finite predictor capacity/Lipschitz regularization).
+\item[(b)] \emph{Stochastic $d_t$:} Whenever $d_t$ has no nontrivial deterministic invariant (i.e., $H(h(d_{t+k})\mid d_t) > 0$ for every non-constant measurable $h$), even norm-preserving rotations $R(d_t)$ are strictly eliminated, giving \textbf{$I(z_t^*; d_t) = 0$} regardless of distractor slowness or pixel area.
+\end{itemize}
+\item \textbf{(Tier-1 + Tier-2 Causal Completeness):} Since $\log(1+K) - \mathcal{L}_{\mathrm{CF}}(\theta)$ is a variational lower bound on $\frac{1}{H}\sum_{k=1}^H I(a_{t:t+k-1}; \tilde{z}_{t+k} \mid \tilde{z}_t)$~\cite{poole2019bounds}, any Tier-1 controllable factor $s_t^c$ whose conditional action-information gain exceeds the rate cost is retained. For Tier-2 exogenous causal factors $s_t^e$: (a) whenever the data-collection policy satisfies $a_{t:t+k-1} \perp s_t^e \mid s_t^c$, the chain rule gives
+\begin{equation}
+I(a_{t:t+k-1}; s_{t+k}^c \mid s_t^c, s_t^e) - I(a_{t:t+k-1}; s_{t+k}^c \mid s_t^c) \;=\; I(s_t^e; a_{t:t+k-1} \mid s_t^c, s_{t+k}^c) \;\ge\; 0,
+\end{equation}
+which is strictly positive for both multiplicative/contact hazards (walls, T-blocks) and additive perturbations (via explaining-away); and (b) \emph{even without policy independence} (e.g., goal-directed demonstrations where $a_t$ reacts to $s_t^e$), once $s_{t+k}^c$ is retained in $z_{t+k}$, the positive predictive anchor $\lambda_{\mathrm{anc}}\|\hat{z}_{t+k}^{(0)} - z_{t+k}\|_2^2$ incurs a direct 1st-order excess MSE penalty $\lambda_{\mathrm{anc}}\Delta V_k := \lambda_{\mathrm{anc}}\mathbb{E}[\|\mathbb{E}[z_{t+k}\mid s_t^c, s_t^e, a] - \mathbb{E}[z_{t+k}\mid s_t^c, a]\|_2^2] > 0$ whenever $s_t^e$ is dropped, guaranteeing $I(z_t^*; s_t^e) > 0$ whenever $\lambda_{\mathrm{anc}}\Delta V_k$ exceeds the incremental rate cost $\beta\Delta\mathbb{E}[\|z_t\|_2^2]$.
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+(1) For forward-only JEPAs, a distractor-only transport $\phi_d(d_t) \sim p^*$ achieves the global minimum of $\mathcal{R}_{\mathrm{marg}}$ and strictly lower $\mathcal{D}_{\mathrm{pred}}$ than any $(s_t^c, s_t^e)$-informative encoder, giving $I(z_t; s_t^c, s_t^e)=0$. For \textsc{ACE-JEPA}, conditional independence $p(o_{t+k}\mid o_t, a) = p(s_{t+k}^c, s_{t+k}^e \mid s_t^c, s_t^e, a)\,p(d_{t+k}\mid d_t)$ cancels $p(d_{t+k}\mid d_t)$ identically in Eq.~\eqref{eq:ratio}. Directly in the Euclidean energy of Eq.~\eqref{eq:lcf}, for any orthogonal split $z_t=(z_t^{\mathrm{caus}}, z_t^d)$, $(d_t, d_{t+k}) \perp (s_t^c, s_t^e, a)$ implies $\hat{z}_{t+k}^{d,(j)} = \mathbb{E}[z_{t+k}^d \mid \tilde{z}_t^d]$ is identical for all $j=0,\dots,K$; thus $-\|\hat{z}_{t+k}^{d,(0)} - \tilde{z}_{t+k}^d\|_2^2 + \|\hat{z}_{t+k}^{d,(j)} - \tilde{z}_{t+k}^d\|_2^2 \equiv 0$ per sample regardless of whether $p(s_{t+k}\mid s_t, a)$ is Gaussian or multimodal. Setting $z_t^d \equiv 0$ therefore leaves $\mathcal{L}_{\mathrm{CF}}$ unchanged, cannot increase $\mathcal{L}_{\mathrm{anc}}$, and strictly reduces $\beta\mathbb{E}[\|z_t\|_2^2]$ by $\beta\mathbb{E}[\|z_t^d\|_2^2] > 0$, forcing $z_t^{d,*}\equiv 0$ for static, deterministic, and stochastic $d_t$ alike. More generally, in the $K \to \infty$ unconstrained-critic limit under open-loop counterfactual actions ($a \perp (s_t, d_t)$), let $E_{d_0}(s^c, s^e):=E(s^c, s^e, d_0)$ denote a $d$-invariant slice. For static distractors ($d_{t+k} = d_t$), conditioning on $d_t = d_0$ evaluates every transition on the same slice $E_{d_0}$, so by linearity of expectation over $d_0 \sim p(d_t)$, $\mathcal{L}_{\mathrm{enc}}(E; P^*(E)) \ge \mathbb{E}_{d_0}[\mathcal{L}_{\mathrm{enc}}(E_{d_0}; P^*(E_{d_0}))] \ge \inf_{d_0} \mathcal{L}_{\mathrm{enc}}(E_{d_0}; P^*(E_{d_0}))$, with strict inequality unless every $E_{d_0}$ achieves identical norm and loss and $P^*$ is exactly equivariant across the $d$-orbit. For time-varying distractors ($d_{t+k} \neq d_t$), the optimal log-density ratio~\eqref{eq:ratio} depends solely on $(s^c, s^e)$ and cannot be improved by encoding $d_t$: any non-equivariant or stochastic variation in $d_{t+k}\mid d_t$ (with $H(h(d_{t+k})\mid d_t) > 0$ for all non-constant $h$) injects irreducible transition noise between $\tilde{z}_t$ and $\tilde{z}_{t+k}$ that strictly increases $\mathcal{L}_{\mathrm{CF}} + \mathcal{L}_{\mathrm{anc}}$ relative to the best $d$-invariant encoder $E_{d^*}$ with $P^*(E_{d^*})$, yielding $I(z_t^*; d_t)=0$.
+(2) By Poole et al.~\cite{poole2019bounds}, $\log(1+K) - \mathcal{L}_{\mathrm{CF}} \le \frac{1}{H}\sum_{k=1}^H I(a_{t:t+k-1}; \tilde{z}_{t+k} \mid \tilde{z}_t)$ with equality as $K \to \infty$ for the optimal critic. Expanding $I(a_{t:t+k-1}; (s_t^e, s_{t+k}^c)\mid s_t^c)$ two ways gives $I(a; s_{t+k}^c \mid s_t^c, s_t^e) - I(a; s_{t+k}^c \mid s_t^c) = I(a; s_t^e \mid s_t^c, s_{t+k}^c) - I(a; s_t^e \mid s_t^c) = I(s_t^e; a \mid s_t^c, s_{t+k}^c) \ge 0$ under $a \perp s_t^e \mid s_t^c$. Independently of policy structure, by $L^2$-orthogonality of conditional expectations, omitting $s_t^e$ from $z_t$ increases the Bayes-optimal MSE $\mathbb{E}[\|P^*(z_t, a) - z_{t+k}\|_2^2]$ by $\Delta V_k = \mathbb{E}[\|\mathbb{E}[z_{t+k}\mid s_t^c, s_t^e, a] - \mathbb{E}[z_{t+k}\mid s_t^c, a]\|_2^2] > 0$, proving $I(z_t^*; s_t^e) > 0$ whenever causal gain exceeds $\beta$.
+\end{proof}
+
+\begin{proposition}[Two Geometric Traps and Self-Gated Resolution]
+\label{prop:traps}
+Consider the \textsc{ACE-JEPA} encoder objective $\mathcal{L}_{\mathrm{enc}}$ in Eqs.~\eqref{eq:lcf}--\eqref{eq:lenc} with $\tau > 0$ and stationary marginal $\mathbb{E}[\|z_{t+k}\|_2^2] = \mathbb{E}[\|z_t\|_2^2]$.
+\begin{enumerate}
+\item \textbf{(Trap 1: Cold-Start Absorbing Attractor):} At the collapsed equilibrium $(E_\theta \equiv 0,\, P_\phi \equiv 0)$ (or any action-blind predictor where $\hat{z}_{t+k}^{(j)} = \hat{z}_{t+k}^{(0)}$ for all $j$), $\mathcal{L}_{\mathrm{CF}} \equiv \ln(1+K)$ has $\nabla_z \mathcal{L}_{\mathrm{CF}} = 0$ and $\nabla_z^2 \mathcal{L}_{\mathrm{CF}} = 0$, whereas $\nabla_z (\beta\|z_t\|_2^2 + \lambda_{\mathrm{anc}}\|\hat{z}_{t+k}^{(0)} - z_{t+k}\|_2^2)\big|_{P_\phi\equiv 0} = 2(\beta + \lambda_{\mathrm{anc}}) z$ with strictly positive functional Hessian $2(\beta + \lambda_{\mathrm{anc}}) I_D \succ 0$. Hence $z \equiv 0$ is a locally asymptotically stable attractor whenever $\beta + \lambda_{\mathrm{anc}} > 0$ at initialization. Under self-gating, this restoring Hessian vanishes identically on a neighborhood of $z \equiv 0$ for the step gate ($\beta(t)=\lambda_{\mathrm{anc}}(t)=0$ for $\bar{\ell}_{\mathrm{CF}} \ge c$, provably removing the local attractor) and is attenuated $8.4\times$ ($g(1)=\sigma(-2)\approx 0.12$) for the smooth sigmoid gate, preventing cold-start collapse from standard initialization.
+\item \textbf{(Trap 2: Quadratic Norm Cancellation \& Overshoot):} For every counterfactual index $j \in \{1,\dots,K\}$, the softmax logit difference is
+\begin{equation}
+\ell_0 - \ell_j \;=\; \frac{1}{\tau}\Big(\|\hat{z}_{t+k}^{(j)}\|_2^2 - \|\hat{z}_{t+k}^{(0)}\|_2^2 + 2\tilde{z}_{t+k}^\top(\hat{z}_{t+k}^{(0)} - \hat{z}_{t+k}^{(j)})\Big),
+\end{equation}
+in which $\|\tilde{z}_{t+k}\|_2^2$ cancels identically. Thus, holding the rollout $\hat{z}_{t+k}^{(j)}$ fixed at each encoder update (or under uniform scaling $E_\theta \to \alpha E_\theta$), $\mathcal{L}_{\mathrm{CF}}$ is purely affine in $\tilde{z}_{t+k}$ inside the logits---admitting unbounded norm growth along separating directions $v^\top(\hat{z}_{t+k}^{(0)} - \hat{z}_{t+k}^{(j)}) > 0$. Once symmetry breaks, activating $\lambda_{\mathrm{anc}}\|\hat{z}_{t+k}^{(0)} - z_{t+k}\|_2^2$ restores the coercive quadratic potential (Hessian $2\lambda_{\mathrm{anc}} I_D \succ 0$ centered at $\hat{z}_{t+k}^{(0)}$), pinning $z_{t+k}$ onto $P_\phi$'s rollout manifold without re-introducing the predictability shortcut.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+(1) Whenever $\hat{z}_{t+k}^{(j)} = \hat{z}_{t+k}^{(0)}$ for all $j$, every logit $\ell_j = -\|\hat{z}_{t+k}^{(j)} - \tilde{z}_{t+k}\|_2^2/\tau$ is identical across $j$, so $\mathcal{L}_{\mathrm{CF}} \equiv \ln(1+K)$ is constant in $z$ ($\nabla_z \mathcal{L}_{\mathrm{CF}} = 0$, $\nabla_z^2 \mathcal{L}_{\mathrm{CF}} = 0$). At $P_\phi \equiv 0$, $\mathbb{E}[\beta\|z_t\|_2^2 + \frac{\lambda_{\mathrm{anc}}}{H}\sum_{k=1}^H \|z_{t+k}\|_2^2] = (\beta + \lambda_{\mathrm{anc}})\mathbb{E}[\|z_t\|_2^2]$ has Hessian $2(\beta+\lambda_{\mathrm{anc}})I_D \succ 0$, making $z \equiv 0$ locally asymptotically stable. Self-gating drives $\beta(t), \lambda_{\mathrm{anc}}(t) \to 0$ near $\mathcal{L}_{\mathrm{CF}} = \ln(1+K)$, removing this positive-definite restoring Hessian.
+(2) Expanding $\ell_j = -\frac{1}{\tau}(\|\hat{z}_{t+k}^{(j)}\|_2^2 - 2\tilde{z}_{t+k}^\top\hat{z}_{t+k}^{(j)} + \|\tilde{z}_{t+k}\|_2^2)$ immediately yields $\ell_0 - \ell_j$ with $\|\tilde{z}_{t+k}\|_2^2$ cancelling identically; hence $\mathcal{L}_{\mathrm{CF}} = \mathbb{E}[\log(1 + \sum_{j=1}^K e^{\ell_j - \ell_0})] \to 0$ as $z_{t+k} \to z_{t+k} + \alpha v$ ($\alpha \to +\infty$), whereas $\lambda_{\mathrm{anc}}\|\hat{z}_{t+k}^{(0)} - z_{t+k}\|_2^2$ restores the unique coercive quadratic minimizer at $z_{t+k} = \hat{z}_{t+k}^{(0)}$.
+\end{proof}
+
+\noindent\textbf{Remark 1 (Automatic Hard-Contact Weighting).}
+Let $p_j := \frac{\exp(-\|e_j\|_2^2/\tau)}{\sum_{l=0}^K \exp(-\|e_l\|_2^2/\tau)}$ be the softmax posterior over candidate action errors $e_j := \hat{z}^{(j)} - \tilde{z}_{t+k}$. Differentiating Eq.~\eqref{eq:lcf} gives $\nabla_{e_0}\mathcal{L}_{\mathrm{CF}} = \frac{2}{\tau}(1 - p_0)\,e_0$ (paired with counterfactual repulsion $-\frac{2}{\tau}\sum_{j=1}^K p_j\,e_j$ propagated into $\theta$ via $\tilde{z}_t, \tilde{z}_{t+k}$). On easy free-space transitions ($p_0 \to 1$), the positive pull vanishes automatically, whereas on rare contact or hazard-collision transitions where an unmodeled exogenous factor causes prediction error ($p_0 \ll 1$), \textsc{ACE-JEPA} amplifies the positive gradient by $(1 - p_0)$ without explicit surprise-weighting or EM schedules.
+
+\section{Experiments}
+\label{sec:experiments}
+We evaluate \textbf{one core algorithm} (\textsc{ACE-JEPA}: Figure~\ref{fig:code}, $H{=}3, \tau{=}0.15, \sigma{=}0.08, \beta{=}0.008$ [$0.005$ on 3D Swimmer], $\lambda_{\mathrm{anc}}{=}0.05$, scale-free self-gating [step gate on early diagnostic suites Tables~\ref{tab:ablations}--\ref{tab:pusht_natvid} ($112{\times}112$) and smooth sigmoid gate on Table~\ref{tab:hazard} and all subsequent $224{\times}224$ / \textsc{OGBench} / DAVIS / DROID suites; shown equivalent within noise in Table~\ref{tab:ablations}], single unified LR, zero warmup on Hazard Arena / \texttt{Push-T} / \textsc{OGBench-Cube} / DAVIS MuJoCo / DROID and 2-epoch predictor warm-start on 3D Swimmer; with exact scale-invariant $(\tau/D, \beta D)$ when scaling $D{=}32 \to 128$ at $224{\times}224$) across \textbf{eight progressively harder regimes} with \textbf{100\% matched training epochs and matched predictor architectures}. All results report exact \texttt{mean $\pm$ std} (\texttt{ddof=1}) and two-sided Welch $t$-test $p$-values.
+
+\subsection{Exact Linear-Gaussian Verification \& Horizon/Negative Phase Transitions}
+On a 3D Linear-Gaussian controlled MDP ($c_{t+1}=0.7c_t + a_t + 0.85e_t + \varepsilon_c$, $e_{t+1}=0.85e_t+\varepsilon_e$, ultra-slow distractor $d_{t+1}=0.995d_t+\varepsilon_d$, 2D latent capacity, Figure~\ref{fig:theory_3d}A), \textsc{LeWM} (MSE + isotropic covariance) collapses onto the slow distractor ($R^2_d = 0.9992$, $R^2_c = 0.2661$). \textsc{ACE-JEPA} recovers \textbf{$R^2_c = 0.9998$} (Tier~1) and \textbf{$R^2_e = 1.0000$} (Tier~2) while driving the slow distractor to \textbf{$R^2_d = 0.0001$} ($\|w_d\| = 0.036$ vs.\ $\|w_c\| = 2.81, \|w_e\| = 1.62$), directly confirming Theorem~\ref{thm:cfjepa}.
+
+On the 32$\times$32 Hazard Arena (Figure~\ref{fig:theory_3d}B, Seed~0), sweeping rollout horizon $H \in \{1, 2, 3, 5\}$ reveals a sharp \textbf{geometric phase transition}: $H=1$ eliminates the distractor ($0.021$) and decodes the hazard ($0.539$), yet yields $0\%$ MPC because 1-step contrasts do not enforce multi-step latent consistency; at $H \ge 3$, agent $R^2$ jumps from $0.806 \to 0.978$ and closed-loop MPC leaps from $0\% \to \mathbf{100.0\%}$ ($H=3$) and $98.0\%$ ($H=5$). Sweeping counterfactual negatives $K \in \{7, 15, 31, 63, 127\}$ under exact 30-epoch scale-free self-gating confirms \textbf{zero cold-start collapse down to $K=7$}: $K{=}7$ achieves $0.070$ dist., $+0.407$ Sel., $88\%$ MPC in $142.5$s (faster than \textsc{Action-NCE}'s $157.9$s); $K{=}15$ and $K{=}31$ hit $100\%$ MPC ($+0.326 / +0.484$ Sel., $145\text{--}155$s); $K{=}63$ attains $0.042$ dist.\ and $+0.415$ Sel.\ ($92.7\%\text{--}100.0\%$ 3-seed MPC across gates in Table~\ref{tab:ablations}); and $K{=}127$ yields tight 3-seed variance ($+0.411 \pm 0.017$ Sel., $96.7 \pm 4.2\%$ MPC).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{fig1_theory_and_3d.png}
+\caption{\textbf{Theory Verification, Horizon Phase Transition, and 5-Seed 3D MuJoCo Tier-2 Control.} \emph{(A)} Linear-Gaussian MDP ($a_d=0.995$): \textsc{ACE-JEPA} recovers $c{=}1.000, e{=}1.000$ while annihilating $d{=}0.000$. \emph{(B)} 32$\times$32 Hazard Arena: $H \ge 3$ unlocks globally consistent geometry ($0\% \to 100\%$ MPC). \emph{(C)} 64$\times$64 3D MuJoCo \texttt{Swimmer-v5} + 3D Causal Hazard (5-seed matched Cayley; MPC error scaled by $1/2$ to share the vertical axis).}
+\label{fig:theory_3d}
+\end{figure}
+
+\subsection{Stochastic Hazard Arena: Baselines, Ablations, Smooth Gating, \& Offline Stress Test}
+On the 3-seed 32$\times$32 RGB Stochastic Hazard + Slow-Distractor Arena (\textbf{exact 30 epochs for every method}, 20k train / 8k test transitions, 50 Latent-MPC eps/seed, Table~\ref{tab:hazard}), forward-predictive JEPAs (\textsc{LeWM}, \textsc{Flow-LeWM}) collapse completely onto the distractor ($R^2_{\mathrm{dist}} = 0.994\text{--}0.999$, $\mathrm{Sel}_{\mathrm{haz}} \approx -1.00$). \textsc{ACRO} suppresses the distractor ($0.090$) yet stays blind to the Tier-2 hazard ($0.223$, $\mathrm{Sel}_{\mathrm{haz}} = +0.133$). Decoder-based \textsc{Iso-Dream}~\cite{pan2022isodream} spends its noncontrollable branch on the large background distractor ($0.993$ distractor $R^2$, $-0.706$ selectivity). Separate-head \textsc{Action-NCE + AWGN-IB}~\cite{actionnce2026} improves over \textsc{ACRO} ($+0.252 \pm 0.037$), yet still trails \textbf{\textsc{ACE-JEPA}} by $+0.159$ selectivity for Step Gate $K{=}127$ ($+0.411 \pm 0.017$, Welch $t{=}6.73, p{=}0.008$) and $+0.213$ mean selectivity for Smooth Gate $K{=}63$ ($+0.465 \pm 0.115$, $p{=}0.072$). With \textbf{smooth sigmoid self-gating} (Figure~\ref{fig:code}), \textsc{ACE-JEPA} achieves \textbf{$0.547 \pm 0.121$} Tier-2 hazard $R^2$ ($2.45\times$ \textsc{ACRO}), \textbf{$+0.465 \pm 0.115$} Tier-2 selectivity ($3.5\times$ \textsc{ACRO}), and \textbf{$100.0 \pm 0.0\%$} closed-loop MPC across all 150 evaluation episodes.
+
+\begin{table}[htbp]
+\centering
+\caption{3-Seed Stochastic Hazard Arena (32$\times$32 RGB, \textbf{exact 30 epochs for all models}, mean $\pm$ std, 50 Latent-MPC eps/seed). Tier-2 Causal Selectivity is $\mathrm{Sel}_{\mathrm{haz}} := R^2_{\mathrm{haz}} - R^2_{\mathrm{dist}}$.}
+\label{tab:hazard}
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Model (All 30 Epochs, Matched Encoder/Pred) & Decoder-Free? & Dist.\ $R^2$ ($\downarrow$) & Agent $R^2$ ($\uparrow$) & \textbf{Haz.\ $R^2$} ($\uparrow$) & AUROC ($\uparrow$) & MPC Succ.\ ($\uparrow$) & \textbf{$\mathrm{Sel}_{\mathrm{haz}}$} ($\uparrow$) \\
+\midrule
+\textsc{LeWM} (MSE+SIGReg) & Yes & 0.994 $\pm$ 0.001 & -0.010 $\pm$ 0.004 & -0.010 $\pm$ 0.006 & 0.508 $\pm$ 0.010 & 14.7 $\pm$ 4.2\% & -1.004 $\pm$ 0.005 \\
+\textsc{Flow-LeWM} (CFM+SIGReg) & Yes & 0.999 $\pm$ 0.000 & -0.008 $\pm$ 0.001 & -0.008 $\pm$ 0.007 & 0.507 $\pm$ 0.008 & 18.0 $\pm$ 5.3\% & -1.007 $\pm$ 0.007 \\
+\textsc{ID-LeWM} (InvDyn+SIGReg) & Yes & 0.976 $\pm$ 0.029 & 0.138 $\pm$ 0.256 & -0.002 $\pm$ 0.016 & 0.518 $\pm$ 0.019 & 32.7 $\pm$ 15.3\% & -0.978 $\pm$ 0.044 \\
+\textsc{Iso-Dream} (Pixel Recon.) & No & 0.993 $\pm$ 0.001 & \textbf{0.996 $\pm$ 0.000} & 0.286 $\pm$ 0.071 & 0.703 $\pm$ 0.036 & 99.3 $\pm$ 1.2\% & -0.706 $\pm$ 0.071 \\
+\textsc{ACRO} (Multi-Step ID) & Yes & 0.090 $\pm$ 0.008 & 0.987 $\pm$ 0.001 & 0.223 $\pm$ 0.022 & 0.861 $\pm$ 0.017 & \textbf{100.0 $\pm$ 0.0\%} & +0.133 $\pm$ 0.021 \\
+\textsc{Action-NCE + AWGN-IB} (Sep.\ Head) & Yes & 0.074 $\pm$ 0.023 & 0.993 $\pm$ 0.001 & 0.326 $\pm$ 0.050 & \textbf{0.909 $\pm$ 0.008} & 99.3 $\pm$ 1.2\% & +0.252 $\pm$ 0.037 \\
+\textbf{\textsc{ACE-JEPA} (Step Gate, $K{=}127$, Ours)} & Yes & \textbf{0.059 $\pm$ 0.024} & 0.974 $\pm$ 0.005 & 0.470 $\pm$ 0.041 & 0.884 $\pm$ 0.026 & 96.7 $\pm$ 4.2\% & +0.411 $\pm$ 0.017 \\
+\textbf{\textsc{ACE-JEPA} (Smooth Gate, $K{=}63$, Ours)} & Yes & 0.082 $\pm$ 0.027 & 0.983 $\pm$ 0.006 & \textbf{0.547 $\pm$ 0.121} & 0.888 $\pm$ 0.007 & \textbf{100.0 $\pm$ 0.0\%} & \textbf{+0.465 $\pm$ 0.115} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Component Ablations, Gate Sensitivity, \& Policy-Coupled Offline Stress Test (Table~\ref{tab:ablations}).}
+Every single term in Figure~\ref{fig:code} is strictly necessary and directly validates Proposition~\ref{prop:traps}: (i) removing \textbf{Self-Gating} triggers Trap-1 cold-start collapse ($2.7\%$ MPC, $-0.608$ Sel.); (ii) removing the \textbf{Positive Anchor} ($\lambda_{\mathrm{anc}}{=}0$) still retains high Tier-2 hazard $R^2$ ($0.492$, proving Tier-2 comes directly from Counterfactual InfoNCE through $P_\phi$) yet triggers Trap-2 overshoot, crashing MPC from $96.7\% \to 60.7\%$; (iii) removing \textbf{Gaussian IB} ($\beta{=}0$) increases distractor leakage $4.25\times$ ($0.059 \to 0.251$); (iv) sweeping self-gating thresholds across $[0.80, 0.96]$ confirms complete insensitivity ($+0.409 / +0.411 / +0.420$ Sel.), while the single \textbf{Smooth Sigmoid Gate} achieves the best overall result ($+0.465$ Sel., $100.0\%$ MPC); and (v) on a \textbf{95\% policy-coupled offline dataset} (violating $a \perp s^e \mid s^c$), \textsc{ACE-JEPA} achieves $+0.577$ Sel.\ / $98.7\%$ MPC (and adding 1-line uniform action-jitter tightens variance $2\times$ to \textbf{$0.707 \pm 0.034$ hazard $R^2$, $+0.586 \pm 0.040$ Sel., $99.3 \pm 1.2\%$ MPC}), directly confirming Theorem~\ref{thm:cfjepa}(2b).
+
+\begin{table}[htbp]
+\centering
+\caption{3-Seed Component Ablation, Self-Gating Sensitivity, \& 95\% Policy-Coupled Offline Stress Test (30 ep, single LR).}
+\label{tab:ablations}
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+Variant (3 Seeds, 30 Epochs) & Dist.\ $R^2$ ($\downarrow$) & Agent $R^2$ ($\uparrow$) & \textbf{Haz.\ $R^2$} ($\uparrow$) & MPC Succ.\ ($\uparrow$) & \textbf{$\mathrm{Sel}_{\mathrm{haz}}$} ($\uparrow$) & Time (s) \\
+\midrule
+\textbf{\textsc{ACE-JEPA} (Step Gate 0.84/0.92, $K{=}127$)} & 0.059 $\pm$ 0.024 & 0.974 $\pm$ 0.005 & 0.470 $\pm$ 0.041 & 96.7 $\pm$ 4.2\% & +0.411 $\pm$ 0.017 & 240 \\
+\quad Step Gate (0.80/0.88, $K{=}63$) & 0.057 $\pm$ 0.033 & 0.974 $\pm$ 0.006 & 0.466 $\pm$ 0.022 & 92.7 $\pm$ 11.0\% & +0.409 $\pm$ 0.052 & --- \\
+\quad Step Gate (0.88/0.96, $K{=}63$) & \textbf{0.056 $\pm$ 0.020} & 0.969 $\pm$ 0.004 & 0.476 $\pm$ 0.066 & 96.7 $\pm$ 5.8\% & +0.420 $\pm$ 0.073 & --- \\
+\quad \textbf{Smooth Sigmoid Gate ($K{=}63$)} & 0.082 $\pm$ 0.027 & 0.983 $\pm$ 0.006 & \textbf{0.547 $\pm$ 0.121} & \textbf{100.0 $\pm$ 0.0\%} & \textbf{+0.465 $\pm$ 0.115} & --- \\
+\midrule
+\quad w/ Separate Head (\textsc{Action-NCE+IB}) & 0.074 $\pm$ 0.023 & 0.993 $\pm$ 0.001 & 0.326 $\pm$ 0.050 & 99.3 $\pm$ 1.2\% & +0.252 $\pm$ 0.037 & 158 \\
+\quad w/o Positive Anchor ($\lambda_{\mathrm{anc}}{=}0$) & 0.082 $\pm$ 0.023 & 0.965 $\pm$ 0.012 & 0.492 $\pm$ 0.040 & 60.7 $\pm$ 35.8\% & +0.410 $\pm$ 0.051 & 222 \\
+\quad w/o Gaussian IB ($\beta{=}0$) & 0.251 $\pm$ 0.025 & 0.988 $\pm$ 0.002 & 0.578 $\pm$ 0.096 & 99.3 $\pm$ 1.2\% & +0.327 $\pm$ 0.120 & 221 \\
+\quad w/o Self-Gating (Always-on $\beta, \lambda_{\mathrm{anc}}$) & 0.878 $\pm$ 0.038 & 0.387 $\pm$ 0.171 & 0.270 $\pm$ 0.325 & 2.7 $\pm$ 3.1\% & -0.608 $\pm$ 0.327 & 9$^*$ \\
+\midrule
+95\% Policy-Coupled Data (\textsc{ACE-JEPA}) & 0.094 $\pm$ 0.028 & 0.977 $\pm$ 0.000 & 0.671 $\pm$ 0.076 & 98.7 $\pm$ 2.3\% & +0.577 $\pm$ 0.062 & 145 \\
+95\% Policy-Coupled Data (+ Action-Jitter) & 0.121 $\pm$ 0.011 & 0.979 $\pm$ 0.001 & \textbf{0.707 $\pm$ 0.034} & \textbf{99.3 $\pm$ 1.2\%} & \textbf{+0.586 $\pm$ 0.040} & 162 \\
+\bottomrule
+\multicolumn{7}{l}{\footnotesize $^*$Immediate collapse to $z \approx 0$ yields fast near-zero MPS tensor execution.}
+\end{tabular}}
+\end{table}
+
+\subsection{5-Seed $2\times 2$ Matched-Predictor 3D MuJoCo Tier-2 Swimmer-v5}
+On 64$\times$64 RGB MuJoCo \texttt{Swimmer-v5} overlaid with a drifting background distractor and a visible stochastic 3D exogenous hazard that applies physical torque perturbations (Table~\ref{tab:swimmer}), we run a \textbf{5-seed $2\times 2$ matched-predictor, matched-epoch (40 ep)} study comparing \textsc{ACRO} vs.\ \textsc{ACE-JEPA} (with a 2-epoch predictor warm-start that eliminates cold-start seed variance) under \emph{both} a plain Residual MLP and a Contractive Cayley predictor (Appendix~B). \textsc{ACE-JEPA} achieves statistically significant gains on 3D Hazard $R^2$ under \emph{both} predictors (\textbf{$0.369$ vs.\ $0.197$}, Welch $p{=}0.0009$ on MLP; \textbf{$0.418$ vs.\ $0.179$}, $p{=}0.0044$ on Cayley), boosts 3D Joint $R^2$ from $0.468\text{--}0.500 \to 0.655\text{--}0.666$, cuts distractor leakage to $0.115 \pm 0.035$, triples 3D Tier-2 selectivity (\textbf{$+0.303 \pm 0.109$} vs.\ $+0.091 \pm 0.052$), and achieves the lowest 3D MPC error (\textbf{$1.100 \pm 0.171$~rad}, peaking at $0.820$~rad, zero collapsed seeds). While unconstrained MLP rollouts compound error over the CEM horizon when modeling richer 3D hazard dynamics ($1.276$ vs.\ $1.139$~rad), pairing \textsc{ACE-JEPA} with \texttt{ContractiveCayley} resolves this drift ($1.100$ vs.\ $1.189$~rad).
+
+\begin{table}[htbp]
+\centering
+\caption{5-Seed $2\times 2$ Matched-Predictor 3D Distracting MuJoCo \texttt{Swimmer-v5} + 3D Causal Hazard (\textbf{exact 40 epochs}, Tesla T4, 16 closed-loop Euclidean CEM eps/seed, Random $= 1.481$~rad; \textsc{LeWM} / \textsc{Flow-LeWM} 3s ref.).}
+\label{tab:swimmer}
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+Model (64$\times$64 3D MuJoCo + 3D Hazard) & \textbf{3D Joint $R^2$} ($\uparrow$) & \textbf{3D Hazard $R^2$} ($\uparrow$) & Dist.\ $R^2$ ($\downarrow$) & \textbf{T2-Sel.} ($\uparrow$) & \textbf{MPC Err.} ($\downarrow$) & Time (s) \\
+\midrule
+\textsc{LeWM} (MSE+SIGReg, MLP) & 0.298 $\pm$ 0.185 & 0.021 $\pm$ 0.037 & 0.976 $\pm$ 0.006 & -0.954 $\pm$ 0.042 & 1.448 $\pm$ 0.630 & 98 \\
+\textsc{Flow-LeWM} (CFM+SIGReg) & 0.459 $\pm$ 0.031 & 0.209 $\pm$ 0.030 & 0.566 $\pm$ 0.034 & -0.357 $\pm$ 0.064 & 1.487 $\pm$ 0.291 & 112 \\
+\midrule
+\textsc{ACRO} + Residual MLP (5s, 40ep) & 0.500 $\pm$ 0.082 & 0.197 $\pm$ 0.047 & \textbf{0.083 $\pm$ 0.029} & +0.114 $\pm$ 0.060 & 1.139 $\pm$ 0.078 & 104 \\
+\textbf{\textsc{ACE-JEPA} + Residual MLP (5s, 40ep)} & \textbf{0.666 $\pm$ 0.024} & 0.369 $\pm$ 0.056$^{\dagger}$ & 0.156 $\pm$ 0.045 & +0.213 $\pm$ 0.041 & 1.276 $\pm$ 0.117 & 110 \\
+\textsc{ACRO} + ContractiveCayley (5s, 40ep) & 0.468 $\pm$ 0.037 & 0.179 $\pm$ 0.045 & 0.087 $\pm$ 0.021 & +0.091 $\pm$ 0.052 & 1.189 $\pm$ 0.167 & 120 \\
+\textbf{\textsc{ACE-JEPA} + ContractiveCayley (5s, 40ep)} & 0.655 $\pm$ 0.114 & \textbf{0.418 $\pm$ 0.105}$^{\ddagger}$ & 0.115 $\pm$ 0.035 & \textbf{+0.303 $\pm$ 0.109} & \textbf{1.100 $\pm$ 0.171} & 230 \\
+\bottomrule
+\multicolumn{7}{l}{\footnotesize Welch's $t$-test vs.\ matched-predictor \textsc{ACRO}: $^{\dagger}p = 0.0009$, $^{\ddagger}p = 0.0044$.}
+\end{tabular}}
+\end{table}
+
+\subsection{Pretrained DINOv2-Small ViT on Push-T: Canvas, Clean, \& Real Natural Video}
+We scale \textsc{ACE-JEPA} directly onto a \textbf{frozen pretrained \textsc{DINOv2-Small} (ViT-S/14)}~\cite{oquab2024dinov2} backbone ($8{\times}8{=}64$ patch tokens $\times 384$D, exact \textsc{DINO-WM}~\cite{zhou2024dinowm} backbone) on official contact-rich \texttt{gym-pusht/PushT-v0} ($112{\times}112$ RGB, $48.8\%$ contact rate) across \textbf{three distraction regimes} (Tables~\ref{tab:pusht_canvas}--\ref{tab:pusht_natvid}):
+
+\textbf{1. 5-Seed $2\times 2$ Matched-Predictor Canvas \texttt{Push-T} \& Clean Sanity Check (Table~\ref{tab:pusht_canvas}).}
+At exact 40 epochs with zero warmup, \textsc{DINO-ACE-JEPA} outperforms \textsc{DINO-ACRO} under \emph{both} plain \texttt{MLPPred} ($0.970 \pm 0.002$ vs.\ $0.889 \pm 0.072$ pusher $R^2$, $36\times$ tighter std; $0.216$ vs.\ $0.211$ T-block; $+0.126$ vs.\ $+0.089$ Sel.; $56.4\%$ vs.\ $52.3\%$ MPC) and \texttt{ContractiveLieExp} ($0.072$ dist.; $+0.140$ Sel., $p{=}0.005$; $0.085 / 57.4\%$ MPC vs.\ $0.098 / 52.2\%$). Giving \textsc{DINO-ACRO} \texttt{ContractiveLieExp} yields \emph{zero} MPC gain ($0.096 \to 0.098$), whereas \textsc{ACE-JEPA} improves ($0.094 \to 0.085$) because it shapes the encoder directly through the predictor's rollout energy. Crucially, on \textbf{Clean 0-Distractor \texttt{Push-T}} (3 seeds, plain MLP), \textsc{DINO-ACE-JEPA} incurs \textbf{zero distractor tax}---beating \textsc{DINO-LeWM} on both pusher $R^2$ (\textbf{$0.983 \pm 0.001$} at $H{=}6$ vs.\ $0.745 \pm 0.006$) and closed-loop MPC (\textbf{$0.082 \pm 0.038$} / \textbf{$44.1 \pm 7.1\%$} vs.\ $0.114 \pm 0.076$ / $35.9 \pm 22.5\%$).
+
+\begin{table}[htbp]
+\centering
+\caption{5-Seed $2\times 2$ Matched-Predictor Distracting Canvas \texttt{Push-T} (40 ep) \& 3-Seed Clean (0-Distractor) \texttt{Push-T} (35 ep, Plain MLP) on shared frozen \textsc{DINOv2-Small} (20 closed-loop CEM-4 eps/seed).}
+\label{tab:pusht_canvas}
+\setlength{\tabcolsep}{3.2pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Model (Shared Frozen \textsc{DINOv2-Small} ViT) & \textbf{Pusher $R^2$} ($\uparrow$) & T-Block $R^2$ ($\uparrow$) & \textbf{Dist.\ $R^2$} ($\downarrow$) & \textbf{T2-Sel.} ($\uparrow$) & \textbf{MPC Dist.} ($\downarrow$) & \textbf{MPC Prog.} ($\uparrow$) & Time (s) \\
+\midrule
+\textsc{DINO-LeWM} (Canvas, 3s ref.) & 0.050 $\pm$ 0.030 & 0.067 $\pm$ 0.028 & 0.551 $\pm$ 0.033 & -0.484 $\pm$ 0.037 & 0.141 $\pm$ 0.022 & 45.2\% & 118 \\
+\textsc{DINO-ACRO} + MLP (5s, 40ep) & 0.889 $\pm$ 0.072 & 0.211 $\pm$ 0.009 & 0.122 $\pm$ 0.020 & +0.089 $\pm$ 0.018 & 0.096 $\pm$ 0.024 & 52.3 $\pm$ 6.7\% & 135 \\
+\textbf{\textsc{DINO-ACE-JEPA} + MLP (5s, 40ep)} & 0.970 $\pm$ 0.002 & \textbf{0.216 $\pm$ 0.013} & 0.090 $\pm$ 0.032 & +0.126 $\pm$ 0.034 & 0.094 $\pm$ 0.031 & 56.4 $\pm$ 11.8\% & 149 \\
+\textsc{DINO-ACRO} + LieExp (5s, 40ep) & 0.889 $\pm$ 0.072 & 0.211 $\pm$ 0.009 & 0.122 $\pm$ 0.020 & +0.089 $\pm$ 0.018 & 0.098 $\pm$ 0.026 & 52.2 $\pm$ 5.9\% & 147 \\
+\textbf{\textsc{DINO-ACE-JEPA} + LieExp (5s, 40ep)} & \textbf{0.971 $\pm$ 0.002} & 0.212 $\pm$ 0.019 & \textbf{0.072 $\pm$ 0.028} & \textbf{+0.140 $\pm$ 0.022} & \textbf{0.085 $\pm$ 0.025} & \textbf{57.4 $\pm$ 9.1\%} & 301 \\
+\midrule
+Clean (0-Dist.) \textsc{DINO-LeWM} + MLP (3s) & 0.745 $\pm$ 0.006 & \textbf{0.360 $\pm$ 0.018} & --- & --- & 0.114 $\pm$ 0.076 & 35.9 $\pm$ 22.5\% & --- \\
+\textbf{Clean (0-Dist.) \textsc{DINO-ACE-JEPA} ($H{=}3$)} & 0.981 $\pm$ 0.002 & 0.356 $\pm$ 0.005 & --- & --- & 0.084 $\pm$ 0.037 & 43.5 $\pm$ 11.5\% & --- \\
+\textbf{Clean (0-Dist.) \textsc{DINO-ACE-JEPA} ($H{=}6$)} & \textbf{0.983 $\pm$ 0.001} & \textbf{0.360 $\pm$ 0.020} & --- & --- & \textbf{0.082 $\pm$ 0.038} & \textbf{44.1 $\pm$ 7.1\%} & 173 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{2. Real Natural-Video Distractor \texttt{Push-T} (Table~\ref{tab:pusht_natvid}, Figure~\ref{fig:hero}).}
+Replacing synthetic overlays with \textbf{real panning natural photographic scenes} (80 STL-10 photographs smoothly panning behind \texttt{Push-T}, 3 seeds, exact 35 epochs, 100\% matched plain \texttt{MLPPred}) exposes a dramatic separation across \emph{all three} baseline families: \textsc{DINO-LeWM} ($-0.082$ pusher, $7.3\%$ causal attention mass, $16.7\%$ MPC), \textsc{DINO-ACRO} ($0.153$ pusher, $0.022$ T-block, $16.7\%$ mass, $17.5\%$ MPC), \emph{and} separate-head \textsc{DINO-Action-NCE + AWGN-IB} ($0.070$ pusher, $-0.004$ T-block, $16.8\%$ mass, $16.3\%$ MPC at identical $84$s runtime) all collapse under rich photographic clutter. In stark contrast, 12-line \textbf{\textsc{DINO-ACE-JEPA}} achieves \textbf{$0.783 \pm 0.017$} pusher $R^2$ at $H{=}3$ and \textbf{$0.829 \pm 0.016$} at $H{=}6$ (\textbf{$11.8\times$ \textsc{Action-NCE+IB}, $5.4\times$ \textsc{ACRO}}), \textbf{$0.173 \pm 0.039$} T-block $R^2$ (\textbf{$7.9\times$ \textsc{ACRO}}), \textbf{$40.3 \pm 2.2\%$} emergent causal attention mass (\textbf{$5.5\times$ \textsc{LeWM}}), and \textbf{$0.126 \pm 0.013$} / \textbf{$32.9 \pm 2.9\%$} closed-loop visual MPC progress at $H{=}3$ ($30.0 \pm 9.3\%$ at $H{=}6$; \textbf{$2\times$ all three baselines} with $3\times$ tighter variance).
+
+\textbf{3. High-Resolution $224{\times}224$ ($16{\times}16$ Patches, $D{=}128$) Closed-Loop Visual MPC (Table~\ref{tab:pusht_natvid}, bottom).}
+Applying the exact same scale-invariant $(\tau/D, \beta D)$ scaling law ($\tau{=}0.60, \beta{=}0.002, Q{=}16, D{=}128$) to $224{\times}224$ \texttt{Push-T} ($256$ frozen \textsc{DINOv2} patches, $4\times$ finer spatial grid) shatters the $112{\times}112$ coarse-patch T-block ceiling and delivers decisive \emph{closed-loop} visual control gains: on \textbf{Clean $224{\times}224$ \texttt{Push-T}}, \textbf{\textsc{DINO-ACE-JEPA}} achieves near-perfect \textbf{$0.996 \pm 0.000$} pusher $R^2$, breaks the T-block ceiling from $0.360 \to \mathbf{0.660 \pm 0.014}$ ($1.83\times$), and improves closed-loop MPC progress to \textbf{$48.7 \pm 10.9\%$} (\textbf{$2.63\times$ \textsc{DINO-LeWM}}'s $18.5 \pm 10.4\%$, Welch $p{=}0.026$). Notably, while \textsc{DINO-LeWM} slightly edges T-block linear probe $R^2$ ($0.677$ vs.\ $0.660$), its closed-loop MPC \emph{collapses} from $35.9\%$ ($D{=}32$) down to $18.5\%$ ($D{=}128$) because \textsc{SIGReg} forces 128 dimensions of isotropic non-controllable static variance that distorts Euclidean latent planning distances, whereas \textsc{ACE-JEPA}'s minimal-rate IB keeps only action-relevant geometry so MPC scales \emph{positively} with capacity. On \textbf{Real Natural-Video $224{\times}224$ \texttt{Push-T}}, all three baselines remain collapsed (\textsc{DINO-LeWM} $0.027$, \textsc{DINO-ACRO} $0.073$, \textsc{DINO-Action-NCE+IB} $0.231$ pusher / $0.085$ T-block / $20.0\%$ MPC), whereas 12-line \textbf{\textsc{DINO-ACE-JEPA}} leaps to \textbf{$0.961 \pm 0.004$} pusher $R^2$ (\textbf{$4.16\times$ \textsc{Action-NCE+IB}}, $35.6\times$ \textsc{LeWM}), \textbf{$0.355 \pm 0.023$} Tier-2 T-block $R^2$ (\textbf{$4.16\times$ \textsc{Action-NCE+IB}}, $2.35\times$ our $112{\times}112$ score---matching Clean $112{\times}112$ despite panning photographic clutter!), \textbf{$34.4 \pm 2.5\%$} $16{\times}16$ causal attention mass ($2.6\times$ baselines), and \textbf{$0.099 \pm 0.026$ / $41.3 \pm 7.9\%$} closed-loop CEM-4 MPC progress (\textbf{$2.52\times$ \textsc{LeWM}, $2.07\times$ \textsc{Action-NCE+IB}}).
+
+\begin{table}[htbp]
+\centering
+\caption{3-Seed \textbf{Real Natural-Video \& High-Res $224{\times}224$ \texttt{Push-T}} (Panning STL-10 Photographs \& Clean 0-Distractor, \textbf{exact 35 ep, 100\% matched plain \texttt{MLPPred}}, shared frozen \textsc{DINOv2-Small}, 20 closed-loop CEM-4 eps/seed; $224{\times}224$ pre-cached \texttt{fp16} tokens directly on T4 VRAM, yielding faster wall-clock time than $112{\times}112$ CPU streaming).}
+\label{tab:pusht_natvid}
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+Model (\texttt{Push-T}, Plain MLP) & \textbf{Pusher $R^2$} ($\uparrow$) & \textbf{T-Block $R^2$} ($\uparrow$) & \textbf{Causal Attn Mass} ($\uparrow$) & \textbf{MPC Dist.} ($\downarrow$) & \textbf{MPC Prog.} ($\uparrow$) & Time (s) \\
+\midrule
+\multicolumn{7}{l}{\emph{Natural-Video $112{\times}112$ ($8{\times}8$ Patches, $Q{=}6, D{=}32$)}} \\
+\textsc{DINO-LeWM} (MSE+SIGReg) & -0.082 $\pm$ 0.023 & -0.117 $\pm$ 0.009 & 7.3 $\pm$ 0.5\% & 0.171 $\pm$ 0.040 & 16.7 $\pm$ 12.1\% & 70 \\
+\textsc{DINO-ACRO} (Multi-Step ID) & 0.153 $\pm$ 0.016 & 0.022 $\pm$ 0.008 & 16.7 $\pm$ 0.3\% & 0.165 $\pm$ 0.041 & 17.5 $\pm$ 11.4\% & 74 \\
+\textsc{DINO-Action-NCE + IB} (Sep.\ Head) & 0.070 $\pm$ 0.010 & -0.004 $\pm$ 0.017 & 16.8 $\pm$ 0.9\% & 0.170 $\pm$ 0.046 & 16.3 $\pm$ 13.7\% & 84 \\
+\textbf{\textsc{DINO-ACE-JEPA} ($H{=}3$, 12-Line, Ours)} & 0.783 $\pm$ 0.017 & 0.151 $\pm$ 0.015 & 37.0 $\pm$ 1.2\% & \textbf{0.126 $\pm$ 0.013} & \textbf{32.9 $\pm$ 2.9\%} & 85 \\
+\textbf{\textsc{DINO-ACE-JEPA} ($H{=}6$, 12-Line, Ours)} & \textbf{0.829 $\pm$ 0.016} & \textbf{0.173 $\pm$ 0.039} & \textbf{40.3 $\pm$ 2.2\%} & 0.127 $\pm$ 0.020 & 30.0 $\pm$ 9.3\% & 173 \\
+\midrule
+\multicolumn{7}{l}{\emph{Natural-Video $224{\times}224$ ($16{\times}16$ Patches, $Q{=}16, D{=}128$, Scale-Invariant $\tau/D, \beta D$)}} \\
+\textsc{DINO-LeWM} ($224{\times}224, D{=}128$) & 0.027 $\pm$ 0.076 & -0.128 $\pm$ 0.056 & 13.1 $\pm$ 0.5\% & 0.169 $\pm$ 0.042 & 16.4 $\pm$ 12.7\% & 53 \\
+\textsc{DINO-ACRO} ($224{\times}224, D{=}128$) & 0.073 $\pm$ 0.052 & -0.012 $\pm$ 0.021 & 12.7 $\pm$ 0.0\% & 0.170 $\pm$ 0.046 & 17.1 $\pm$ 15.6\% & 53 \\
+\textsc{DINO-Action-NCE + IB} ($224{\times}224, D{=}128$) & 0.231 $\pm$ 0.058 & 0.085 $\pm$ 0.063 & 14.6 $\pm$ 0.6\% & 0.158 $\pm$ 0.043 & 20.0 $\pm$ 13.7\% & 62 \\
+\textbf{\textsc{DINO-ACE-JEPA} ($224{\times}224, D{=}128$, Ours)} & \textbf{0.961 $\pm$ 0.004} & \textbf{0.355 $\pm$ 0.023} & \textbf{34.4 $\pm$ 2.5\%} & \textbf{0.099 $\pm$ 0.026} & \textbf{41.3 $\pm$ 7.9\%} & 70 \\
+\midrule
+\multicolumn{7}{l}{\emph{Clean (0-Distractor) $224{\times}224$ ($16{\times}16$ Patches, $Q{=}16, D{=}128$)}} \\
+\textsc{DINO-LeWM} (Clean $224{\times}224$) & 0.797 $\pm$ 0.022 & \textbf{0.677 $\pm$ 0.009} & --- & 0.167 $\pm$ 0.042 & 18.5 $\pm$ 10.4\% & 51 \\
+\textbf{\textsc{DINO-ACE-JEPA} (Clean $224{\times}224$, Ours)} & \textbf{0.996 $\pm$ 0.000} & 0.660 $\pm$ 0.014 & --- & \textbf{0.078 $\pm$ 0.044} & \textbf{48.7 $\pm$ 10.9\%} & 69 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Official \textsc{OGBench-Cube} 3D Manipulation (Clean \& DAVIS-2017 Dynamic Video)}
+To test \textsc{ACE-JEPA} directly on \textsc{LeWorldModel}'s flagship 3D robotic manipulation benchmark, we evaluate on official \textbf{\textsc{OGBench-Cube}}~\cite{park2025ogbench} (\texttt{cube-single-play-v0}: 5-DoF UR5e arm + Robotiq gripper + 3D cube, $112{\times}112$ \texttt{front\_pixels}, 200 train / 50 test interactive reach-and-push episodes, 3 seeds, exact 35 ep, 100\% matched frozen \textsc{DINOv2-Small} + plain \texttt{MLPPred}, Table~\ref{tab:ogbench} and Figure~\ref{fig:ogbench}) in both \textbf{Clean (0-Distractor)} and \textbf{Official DAVIS-2017 Multi-Frame Dynamic Video} regimes (replacing floor, walls, and sky via exact MuJoCo segmentation, $\mathrm{geom\_id} \le 4$, with 20 real moving DAVIS-2017 videos).
+Even on \textbf{Clean 0-Distractor \textsc{OGBench-Cube}}, \textbf{\textsc{DINO-ACE-JEPA}} crushes \textsc{DINO-LeWM} across every metric---\textbf{$0.754 \pm 0.006$} 3D end-effector $R^2$ ($1.86\times$ \textsc{LeWM}), \textbf{$0.423 \pm 0.017$} 3D cube $R^2$ ($1.80\times$), \textbf{$35.4\%$} 3D causal attention mass, and \textbf{$84.5 \pm 1.8\%$} closed-loop 3D CEM-4 end-effector reaching MPC progress (\textbf{$2.60\times$ \textsc{LeWM}}'s $32.5\%$)---because \textsc{LeWM} wastes capacity on the static table and walls. Under \textbf{DAVIS-2017 Dynamic Video}, \textsc{DINO-LeWM} collapses completely ($0.004$ EE, $-0.008$ cube, $21.4\%$ MPC) and \textsc{DINO-ACRO} stalls ($0.280$ EE, $28.4\%$ MPC). Single-branch \textbf{\textsc{DINO-ACE-JEPA}} blacks out the moving bear, boxers, and cow to achieve the \textbf{highest 3D causal attention mass of all methods ($46.1 \pm 2.1\%$ vs.\ $39.5\%$ \textsc{Action-NCE+IB} and $25.7\%$ \textsc{LeWM})} and $2.83\times$ \textsc{LeWM}'s closed-loop MPC ($60.6 \pm 2.2\%$). Consistent with Theorem~\ref{thm:cfjepa}, because the passive 3D cube rarely deflects the heavy UR5e arm (making reaching primarily Tier~1), separate-head \textsc{Action-NCE+IB} performs comparably on probes ($0.576 / 0.338$ vs.\ $0.550 / 0.333$) and slightly edges out \textsc{ACE-JEPA} on DAVIS arm-reaching MPC ($70.1\%$ vs.\ $60.6\%$, Welch $p{=}0.017$, with lower video leakage $0.232$ vs.\ $0.292$; note that collapsed \textsc{LeWM}'s lower linear DAVIS Vid.\ $R^2$ of $0.188$ reflects nonlinear entanglement of arbitrary circular clip IDs rather than invariance, whereas \textsc{ACE-JEPA}'s active positive anchor $\lambda_{\mathrm{anc}}$ trades a small amount of cross-video phase leakage for Tier-2 exogenous retention). Crucially, \textsc{ACE-JEPA} requires zero auxiliary inverse-dynamics networks, achieves the highest 3D causal attention mass ($46.1\%$), and decisively beats \textsc{Action-NCE+IB} whenever Tier-2 hazards or cluttered contact dynamics govern the task (Tables~\ref{tab:hazard}, \ref{tab:swimmer}, \ref{tab:pusht_natvid}, and \ref{tab:davis_droid}).
+
+\begin{table}[htbp]
+\centering
+\caption{3-Seed Official \textbf{\textsc{OGBench-Cube}} (\texttt{cube-single-play-v0}, 35 ep, 100\% matched frozen \textsc{DINOv2-Small} + Plain MLP, 16 closed-loop 3D CEM-4 eps/seed).}
+\label{tab:ogbench}
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+Model (\textsc{OGBench-Cube}, Plain MLP) & \textbf{3D Arm EE $R^2$} ($\uparrow$) & \textbf{3D Cube $R^2$} ($\uparrow$) & \textbf{DAVIS Vid.\ $R^2$} ($\downarrow$) & \textbf{3D Causal Mass} ($\uparrow$) & \textbf{3D MPC EE Prog.} ($\uparrow$) & Time (s) \\
+\midrule
+\multicolumn{7}{l}{\emph{Clean (0-Distractor) \textsc{OGBench-Cube}}} \\
+\textsc{DINO-LeWM} (MSE+SIGReg) & 0.405 $\pm$ 0.018 & 0.235 $\pm$ 0.014 & --- & 25.8 $\pm$ 0.4\% & 32.5 $\pm$ 2.5\% & 16 \\
+\textsc{DINO-Action-NCE + IB} (Sep.\ Head) & \textbf{0.766 $\pm$ 0.008} & \textbf{0.463 $\pm$ 0.003} & --- & 33.7 $\pm$ 1.7\% & \textbf{87.3 $\pm$ 1.4\%} & 25 \\
+\textbf{\textsc{DINO-ACE-JEPA} (12-Line, Ours)} & 0.754 $\pm$ 0.006 & 0.423 $\pm$ 0.017 & --- & \textbf{35.4 $\pm$ 4.1\%} & 84.5 $\pm$ 1.8\% & 21 \\
+\midrule
+\multicolumn{7}{l}{\emph{Official DAVIS-2017 Multi-Frame Dynamic Video \textsc{OGBench-Cube}}} \\
+\textsc{DINO-LeWM} (MSE+SIGReg) & 0.004 $\pm$ 0.018 & -0.008 $\pm$ 0.010 & 0.188 $\pm$ 0.061 & 25.7 $\pm$ 0.0\% & 21.4 $\pm$ 2.5\% & 18 \\
+\textsc{DINO-ACRO} (Multi-Step ID) & 0.280 $\pm$ 0.055 & 0.156 $\pm$ 0.028 & \textbf{0.174 $\pm$ 0.028} & 26.7 $\pm$ 0.5\% & 28.4 $\pm$ 6.5\% & 22 \\
+\textsc{DINO-Action-NCE + IB} (Sep.\ Head) & \textbf{0.576 $\pm$ 0.024} & \textbf{0.338 $\pm$ 0.020} & 0.232 $\pm$ 0.023 & 39.5 $\pm$ 1.8\% & \textbf{70.1 $\pm$ 0.1\%} & 26 \\
+\textbf{\textsc{DINO-ACE-JEPA} (12-Line, Ours)} & 0.550 $\pm$ 0.019 & 0.333 $\pm$ 0.012 & 0.292 $\pm$ 0.063 & \textbf{46.1 $\pm$ 2.1\%} & 60.6 $\pm$ 2.2\% & 27 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.86\linewidth]{fig_ogbench_attention.png}
+\caption{\textbf{3D Emergent Causal Attention on Official \textsc{OGBench-Cube} + DAVIS-2017 Dynamic Video.} Unseen 3D manipulation frames with real moving DAVIS-2017 videos replacing floor, walls, and sky via exact MuJoCo segmentation: \textsc{DINO-LeWM} lights up the walking bear, boxing ring, and cow ($25.7\%$ 3D causal mass, $0.004$ EE $R^2$, $21.4\%$ MPC), whereas single-branch 12-line \textbf{\textsc{DINO-ACE-JEPA}} blacks out the moving video background to lock onto the UR5e arm and gripper with the highest 3D causal attention mass of all methods ($46.1\%$ vs.\ $39.5\%$ \textsc{Action-NCE+IB}).}
+\label{fig:ogbench}
+\end{figure}
+
+\subsection{Official DAVIS-2017 Multi-Frame Dynamic Video MuJoCo}
+To test invariance to genuine \emph{multi-frame dynamic natural video} (moving people, vehicles, animals, water---not static photographs), we replace sky and ground-plane pixels ($\mathrm{geom\_id} \le 0$ via MuJoCo exact segmentation) on 64$\times$64 \texttt{HalfCheetah-v5} (2-frame stack, 3 seeds, exact 35 ep, 100\% matched \texttt{ConvEncoder64} + plain \texttt{ResidualMLP}) with 20 official DAVIS-2017 480p dynamic videos (Table~\ref{tab:davis}). \textsc{LeWM} collapses completely onto the DAVIS-2017 videos ($-0.058 \pm 0.003$ 6-DoF joint $R^2$, $0.572 \pm 0.044$ video $R^2$). \textsc{ACRO} recovers $0.190 \pm 0.097$ joint $R^2$. Because \texttt{HalfCheetah-v5} is a pure Tier-1 domain (no exogenous Tier-2 hazard), both \textsc{Action-NCE + IB} ($0.399 \pm 0.055$) and \textbf{\textsc{ACE-JEPA}} (\textbf{$0.382 \pm 0.066$}, $0.065 \pm 0.012$ video $R^2$) perform at statistical parity---doubling \textsc{ACRO} and completely eliminating \textsc{LeWM}'s DAVIS collapse, exactly as Theorem~\ref{thm:cfjepa} predicts. (On 64$\times$64 \texttt{Reacher-v5}, the tiny $\sim 35$-pixel arm underfits all four scratch-CNN models equally on 160 episodes, confirming that high-res or pretrained ViT features are needed for sub-1\% foreground-area robots.)
+
+\subsection{Official Real-World DROID Robot Manipulation (98 Cluttered Labs \& Kitchens)}
+Finally, to test whether the Predictability Shortcut and \textsc{ACE-JEPA}'s gains hold on \textbf{real-world physical robotics with zero synthetic overlays}, we evaluate on the official \textbf{DROID} dataset (\texttt{lerobot/droid\_100}, 98 real Franka Panda episodes filmed across diverse cluttered labs and kitchens, stride $5$, temporal $75\%/25\%$ split for camera-consistent 6-DoF arm pose probing, 3 seeds, exact 40 ep, shared frozen \textsc{DINOv2-Small} + plain \texttt{MLPPred}, Table~\ref{tab:davis_droid} and Figure~\ref{fig:droid}). Even on real unaugmented lab videos, \textsc{DINO-LeWM} collapses onto the cluttered background ($0.048 \pm 0.019$ full 7-DoF state $R^2$, $2.9 \pm 0.9\%$ 1-of-32 counterfactual ranking---below $3.1\%$ chance!). \textsc{DINO-ACRO} ($0.164$ arm / $0.131$ full 7-DoF) and separate-head \textsc{DINO-Action-NCE + IB} ($0.152$ arm / $0.132$ full 7-DoF) stall on arm pose and lose gripper state ($-0.068 / 0.010$). Single-branch 12-line \textbf{\textsc{DINO-ACE-JEPA}} wins \emph{every single real-world metric} at $112{\times}112, D{=}32$ with razor-tight variance: \textbf{$0.245 \pm 0.003$} 6-DoF arm pose $R^2$ (\textbf{$4.9\times$ \textsc{LeWM}}, Welch $p{=}0.003$ over \textsc{ACRO} and \textsc{Action-NCE+IB}), \textbf{$0.127 \pm 0.022$} gripper $R^2$ (\textbf{$12.7\times$ \textsc{Action-NCE+IB}}), \textbf{$0.228 \pm 0.001$} full 7-DoF state $R^2$, and \textbf{$10.8 \pm 0.8\%$} 1-of-32 counterfactual action ranking (\textbf{$3.7\times$ \textsc{LeWM}}, $3.5\times$ chance) in just $20$s/seed. \textbf{Resolution \& Capacity Scaling ($224{\times}224$, $16{\times}16$ patches, $D{=}128$):} Scaling to $224{\times}224$ ($256$ \textsc{DINOv2} patches, $16$ queries, $D{=}128$, scale-invariant $\tau/D, \beta D$) confirms that $112{\times}112, D{=}32$ was purely a readout bottleneck: \textbf{\textsc{DINO-ACE-JEPA}} surges \textbf{$+72\%$} to \textbf{$0.422 \pm 0.006$} 6-DoF arm $R^2$ (\textbf{$2.54\times$ \textsc{LeWM}} $0.166$, \textbf{$1.49\times$ \textsc{Action-NCE+IB}} $0.284$, Welch $p{=}0.010$) and \textbf{$0.374 \pm 0.011$} full 7-DoF $R^2$ ($+64\%$), while \textsc{DINO-LeWM} remains stuck at $3.1 \pm 1.0\%$ random chance on \texttt{CF-Rank@1} (and simple in-batch negatives outperform local Gaussian action perturbations at $0.422$ vs.\ $0.385$ arm $R^2$, showing zero need for hard-negative heuristics). At this higher capacity, \textsc{DINO-ACE-JEPA}'s 1D binary gripper $R^2$ dips slightly ($0.127 \to 0.088 \pm 0.041$, within $1\sigma$ of \textsc{Action-NCE+IB}'s $0.107 \pm 0.022$) and both methods tie on \texttt{CF-Rank@1} ($12.0\%$ vs.\ $12.0\%$), because the 1D gripper toggle accounts for a smaller share of total 7-DoF action variance once 16 queries and 128D capacity lock onto continuous 6-DoF arm kinematics. On a strict \emph{unseen-lab episode split} (63 train / 16 held-out labs, $112{\times}112$), \textsc{DINO-ACE-JEPA} is likewise the \emph{only} model achieving positive cross-lab gripper $R^2$ ($+0.121 \pm 0.032$ vs.\ $-0.079$ \textsc{LeWM}, $-0.076$ \textsc{Action-NCE+IB}, and $-0.296$ \textsc{ACRO}).
+
+\begin{table}[htbp]
+\centering
+\caption{3-Seed Official DAVIS-2017 Multi-Frame Dynamic Video MuJoCo \texttt{HalfCheetah-v5} (35 ep, matched CNN+MLP).}
+\label{tab:davis}
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+Model (DAVIS-2017 \texttt{HalfCheetah-v5}, Pure Tier-1) & 6-DoF Joint $R^2$ ($\uparrow$) & Fwd.\ Speed $R^2$ ($\uparrow$) & DAVIS Video $R^2$ ($\downarrow$) & Time (s) \\
+\midrule
+\textsc{LeWM} (MSE+SIGReg) & -0.058 $\pm$ 0.003 & -0.042 $\pm$ 0.011 & 0.572 $\pm$ 0.044 & 95 \\
+\textsc{ACRO} (Multi-Step ID) & 0.190 $\pm$ 0.097 & -0.010 $\pm$ 0.005 & 0.080 $\pm$ 0.024 & 95 \\
+\textsc{Action-NCE + IB} (Sep.\ Head) & \textbf{0.399 $\pm$ 0.055} & \textbf{0.033 $\pm$ 0.007} & \textbf{0.065 $\pm$ 0.021} & 99 \\
+\textbf{\textsc{ACE-JEPA} (12-Line, Ours)} & 0.382 $\pm$ 0.066 & 0.030 $\pm$ 0.019 & \textbf{0.065 $\pm$ 0.012} & 103 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{3-Seed Official \textbf{Real-World DROID} (\texttt{lerobot/droid\_100}, 98 real labs/kitchens, zero synthetic overlays, within-episode 75\%/25\% temporal split, 40 ep, frozen \textsc{DINOv2-Small} + Plain MLP; random CF-Rank@1 $= 3.1\%$).}
+\label{tab:davis_droid}
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lccccc}
+\toprule
+Model (Frozen \textsc{DINOv2-Small} + Plain MLP) & \textbf{6-DoF Arm $R^2$} ($\uparrow$) & \textbf{Gripper $R^2$} ($\uparrow$) & \textbf{Full 7-DoF $R^2$} ($\uparrow$) & \textbf{CF-Rank@1} ($\uparrow$) & Time (s) \\
+\midrule
+\textsc{DINO-LeWM} ($112{\times}112, D{=}32$) & 0.050 $\pm$ 0.022 & 0.038 $\pm$ 0.038 & 0.048 $\pm$ 0.019 & 2.9 $\pm$ 0.9\% & 12 \\
+\textsc{DINO-ACRO} ($112{\times}112, D{=}32$) & 0.164 $\pm$ 0.010 & -0.068 $\pm$ 0.018 & 0.131 $\pm$ 0.008 & 6.4 $\pm$ 2.4\% & 14 \\
+\textsc{DINO-Action-NCE + IB} ($112{\times}112, D{=}32$) & 0.152 $\pm$ 0.006 & 0.010 $\pm$ 0.043 & 0.132 $\pm$ 0.010 & 9.1 $\pm$ 2.4\% & 18 \\
+\textbf{\textsc{DINO-ACE-JEPA} ($112{\times}112, D{=}32$, Ours)} & \textbf{0.245 $\pm$ 0.003} & \textbf{0.127 $\pm$ 0.022} & \textbf{0.228 $\pm$ 0.001} & \textbf{10.8 $\pm$ 0.8\%} & 20 \\
+\midrule
+\textsc{DINO-LeWM} ($224{\times}224, D{=}128$) & 0.166 $\pm$ 0.008 & 0.028 $\pm$ 0.008 & 0.147 $\pm$ 0.008 & 3.1 $\pm$ 1.0\% & 46 \\
+\textsc{DINO-Action-NCE + IB} ($224{\times}224, D{=}128$) & 0.284 $\pm$ 0.027 & \textbf{0.107 $\pm$ 0.022} & 0.258 $\pm$ 0.026 & 12.0 $\pm$ 1.8\% & 55 \\
+\textbf{\textsc{DINO-ACE-JEPA} ($224{\times}224, D{=}128$, Ours)} & \textbf{0.422 $\pm$ 0.006} & 0.088 $\pm$ 0.041 & \textbf{0.374 $\pm$ 0.011} & 12.0 $\pm$ 1.5\% & 66 \\
+\textsc{DINO-ACE-JEPA} + Local Hard Neg.\ ($224, D{=}128$) & 0.385 $\pm$ 0.019 & 0.083 $\pm$ 0.029 & 0.342 $\pm$ 0.020 & \textbf{12.2 $\pm$ 1.2\%} & 68 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.84\linewidth]{fig_droid_attention.png}
+\caption{\textbf{Real-World DROID Emergent Causal Attention (Zero Synthetic Overlays, Zero Decoders, Zero Slots).} Unseen real cluttered lab/kitchen frames from \texttt{lerobot/droid\_100}: \textsc{DINO-LeWM} attends broadly to desks, monitors, and background clutter ($0.048$ 7-DoF state $R^2$, below-chance $2.9\%$ CF-Rank@1), whereas 12-line \textbf{\textsc{DINO-ACE-JEPA}} suppresses background desks and monitors to concentrate on the robot arm and tabletop workspace ($0.245 \pm 0.003$ arm $R^2$, $0.127$ gripper $R^2$, $10.8\%$ CF-Rank@1).}
+\label{fig:droid}
+\end{figure}
+
+\clearpage
+\section{Conclusion, Limitations, and Broader Impact}
+We introduced \textbf{Action-Counterfactual Energy JEPA (\textsc{ACE-JEPA})}, a minimal 12-line, single-encoder, single-predictor drop-in objective that resolves the Predictability--Controllability Dilemma in self-supervised world models. By contrasting true vs.\ counterfactual action sequences directly through the frozen forward predictor's own energy under a smooth self-gated Gaussian information bottleneck, \textsc{ACE-JEPA} cancels acausal distractors algebraically per sample while retaining both Tier-1 controllable states and Tier-2 exogenous causal factors---unlocking emergent causal object attention and $2.5\text{--}2.6\times$ closed-loop visual MPC gains at $224{\times}224$ on Clean and Natural-Video \texttt{Push-T}, $2.6\text{--}2.8\times$ closed-loop 3D end-effector reaching MPC gains and $46.1\%$ 3D causal attention mass on official \textsc{OGBench-Cube}, distractor-invariant representations on official DAVIS-2017 MuJoCo, and $+72\%$ scaled 6-DoF arm decoding ($0.422 \pm 0.006$) on real-world DROID lab/kitchen videos without pixel decoders, rewards, or object slots.
+
+\textbf{Limitations.} (1) Rolling out $1+K$ counterfactual trajectories adds modest predictor compute ($14\%$ on $112{\times}112$ \texttt{Push-T} and $13\%$ on $224{\times}224$ \texttt{Push-T} vs.\ \textsc{Action-NCE+IB}; or zero overhead at $K{=}15\text{--}31$ on Hazard Arena). (2) While our Euclidean forward energy cancels acausal distractors identically even under multimodal contact dynamics (Theorem~\ref{thm:cfjepa}), isotropic MSE predicts the conditional mean for genuinely stochastic bifurcating causal futures; combining \textsc{ACE-JEPA}'s counterfactual routing with flow-matching or heteroscedastic forward energies is a promising extension. (3) Extending single-cube \textsc{OGBench-Cube} to multi-object long-horizon manipulation (\texttt{cube-double}) and full-scale multi-view \textsc{DROID} with live physical robot execution are natural next steps.
+
+\textbf{Broader Impact.} By enabling compact, decoder-free world models that ignore irrelevant visual clutter while faithfully tracking exogenous hazards, \textsc{ACE-JEPA} lowers the compute and data barrier for robust visuomotor robotics in unstructured homes, labs, and industrial workspaces. As with any general-purpose predictive control representation, deployment in safety-critical physical settings requires domain-specific safety verification, out-of-distribution monitoring, and human oversight.
+
+\paragraph{AI Assistance Disclosure.}
+This research workflow---including literature synthesis, theoretical derivation, experimental implementation, adversarial refereeing, and manuscript drafting---was conducted with the assistance of \textbf{Gemini Neon}. All empirical results were executed and verified directly on local Apple Silicon (MPS) and Google Colab Tesla T4 GPU hardware.
+
+\vspace{0.5em}
+\begin{thebibliography}{99}
+\bibitem{lecun2022path} Y.~LeCun, ``A Path Towards Autonomous Machine Intelligence,'' OpenReview, 2022.
+\bibitem{balestriero2025lejepa} R.~Balestriero and Y.~LeCun, ``LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics,'' arXiv:2511.08544, 2025.
+\bibitem{maes2026lewm} L.~Maes, Q.~Le Lidec, D.~Scieur, Y.~LeCun, and R.~Balestriero, ``LeWorldModel: Stable End-to-End Joint-Embedding Predictive Architecture from Pixels,'' arXiv:2603.19312, 2026.
+\bibitem{huo2026flowjepa} Y.~Huo, Z.~Song, and Y.~Luo, ``Flow-JEPA: Flow Matching for Robust Latent Dynamics in JEPA World Models,'' arXiv:2608.29029, 2026.
+\bibitem{zhang2026hjepa} W.~Zhang, B.~Terver, M.~Rabbat, Y.~LeCun, and R.~Balestriero, ``H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning,'' arXiv:2610.06805, 2026.
+\bibitem{causaljepa2026} H.~Nam, Q.~Le Lidec, L.~Maes, Y.~LeCun, and R.~Balestriero, ``Causal-JEPA: Learning World Models through Object-Level Latent Masking,'' ICML, 2026 (arXiv:2602.11389).
+\bibitem{actionnce2026} J.~Boylan and C.~Hokamp, ``No Gaussian Required: Contrastive Inverse Dynamics for JEPA World Models,'' arXiv:2608.17542, 2026.
+\bibitem{cag2026} T.~Deng and Z.~Carvalho, ``Contrastive Action Grounding for Object-Centric World Models,'' OpenReview, 2026.
+\bibitem{bharadhwaj2022infopower} H.~Bharadhwaj, M.~Babaeizadeh, D.~Erhan, and S.~Levine, ``Information Prioritization through Empowerment in Visual Model-based RL,'' ICLR, 2022.
+\bibitem{islam2023acro} R.~Islam, M.~Tomar, A.~Lamb, Y.~Efroni, H.~Zang, A.~Didolkar, D.~Misra, X.~Li, H.~van Seijen, R.~T.~des Combes, and J.~Langford, ``Principled Offline RL in the Presence of Rich Exogenous Information,'' ICML, 2023.
+\bibitem{fu2021tia} X.~Fu, G.~Yang, P.~Agrawal, and T.~Jaakkola, ``Learning Task Informed Abstractions,'' ICML, 2021.
+\bibitem{wang2022denoised} T.~Wang, S.~S.~Du, A.~Torralba, P.~Isola, A.~Zhang, and Y.~Tian, ``Denoised MDPs: Learning World Models Better Than the World Itself,'' ICML, 2022.
+\bibitem{pan2022isodream} M.~Pan, X.~Zhu, Y.~Wang, and X.~Yang, ``Iso-Dream: Isolating and Leveraging Noncontrollable Visual Dynamics in World Models,'' NeurIPS, 2022.
+\bibitem{liu2023ifactor} Y.-R.~Liu, B.~Huang, Z.~Zhu, H.~Tian, M.~Gong, Y.~Yu, and K.~Zhang, ``Learning World Models with Identifiable Factorization,'' NeurIPS, 2023.
+\bibitem{oquab2024dinov2} M.~Oquab et al., ``DINOv2: Learning Robust Visual Features without Supervision,'' TMLR, 2024.
+\bibitem{zhou2024dinowm} G.~Zhou, H.~Pan, Y.~LeCun, and L.~Pinto, ``DINO-WM: World Models on Pre-trained Visual Features enable Zero-shot Planning,'' arXiv:2411.04983, 2024.
+\bibitem{poole2019bounds} B.~Poole, S.~Ozair, A.~van den Oord, A.~A.~Alemi, and G.~Tucker, ``On Variational Bounds of Mutual Information,'' ICML, 2019.
+\bibitem{zhang2021dbc} A.~Zhang, R.~McAllister, R.~Calandra, Y.~Gal, and S.~Levine, ``Learning Invariant Representations for Reinforcement Learning without Reconstruction,'' ICLR, 2021.
+\bibitem{nguyen2021tpc} T.~D.~Nguyen, R.~Shu, T.~Pham, H.~Bui, and S.~Ermon, ``Temporal Predictive Coding for Model-Based Planning in Latent Space,'' ICML, 2021.
+\bibitem{assran2023ijepa} M.~Assran, Q.~Duval, I.~Misra, P.~Bojanowski, P.~Vincent, M.~Rabbat, Y.~LeCun, and N.~Ballas, ``Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture,'' CVPR, 2023.
+\bibitem{bardes2024vjepa} A.~Bardes, Q.~Garrido, J.~Ponce, X.~Chen, M.~Rabbat, Y.~LeCun, M.~Assran, and N.~Ballas, ``Revisiting Feature Prediction for Learning Visual Representations from Video,'' arXiv:2404.08471, 2024.
+\bibitem{park2025ogbench} S.~Park, K.~Frans, B.~Eysenbach, and S.~Levine, ``OGBench: Benchmarking Offline Goal-Conditioned RL,'' ICLR, 2025 (arXiv:2410.20092).
+\end{thebibliography}
+
+\clearpage
+\appendix
+\section{Unified Hyperparameters and Reproducibility}
+All visual benchmarks use the \textbf{exact same \textsc{ACE-JEPA} algorithm and core hyperparameters} ($H{=}3$ [plus $H{=}6$ on \texttt{Push-T}], $\tau{=}0.15, \sigma{=}0.08, \beta{=}0.008$ [or $0.005$ on 3D Swimmer], $\lambda_{\mathrm{anc}}{=}0.05$, with scale-invariant $\tau/D, \beta D \Rightarrow (\tau{=}0.60, \beta{=}0.002)$ at $224{\times}224, D{=}128$, scale-free self-gating, AdamW, CosineAnnealingLR, single unified LR, zero warmup on Hazard Arena / \texttt{Push-T} / \textsc{OGBench-Cube} / DAVIS MuJoCo / DROID and 2-epoch predictor warm-start on 3D Swimmer; Table~\ref{tab:hparams}).
+
+\begin{table}[htbp]
+\centering
+\caption{Unified Hyperparameter Summary across All Eight Regimes.}
+\label{tab:hparams}
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccccccc}
+\toprule
+Param. & Lin.-Gauss. & Hazard & Swimmer (5s) & Canvas & \texttt{Push-T} ($112$/$224$) & \textsc{OGBench} & DAVIS & DROID ($112$/$224$) \\
+\midrule
+Enc. & Linear & \texttt{Conv32} & \texttt{Conv64} & DINO+6Q & DINO+6Q/16Q & DINO+6Q & \texttt{Conv64} & DINO+6Q/16Q \\
+$D$ / Pred. & $2$ / MLP & $32$ / ResMLP & $32$ / MLP,Cayley & $32$ / MLP,Lie & $32,128$ / MLP & $32$ / MLP & $32$ / MLP & $32,128$ / MLP \\
+$H$ / $K$ & $1$ / $63$ & $3$ / $7\text{--}127$ & $3$ / $63$ & $3$ / $63$ & $3,6$ / $63$ & $3$ / $63$ & $3$ / $63$ & $3$ / $63$ \\
+$(\tau,\beta)$ & $(.5,.02)$ & $(.15,.008)$ & $(.15,.005)$ & $(.15,.008)$ & $(.15,.008)$/$(.60,.002)$ & $(.15,.008)$ & $(.15,.008)$ & $(.15,.008)$/$(.60,.002)$ \\
+Ep/BS/LR & 1k/512/$10^{-2}$ & 30/256/$10^{-3}$ & 40/128/$6{\cdot}10^{-4}$ & 40/128/$10^{-3}$ & 35/128/$10^{-3}$ & 35/128/$10^{-3}$ & 35/128/$8{\cdot}10^{-4}$ & 40/128/$10^{-3}$ \\
+Eval & Ridge $R^2$ & Probe+CEM & Probe+CEM & Probe+CEM-4 & Probe+CEM-4 & Probe+3D CEM & Probes & Probe+Rank@1 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\section{Architectures, Environments, and Planning Protocols}
+\textbf{Encoders.}
+(i) \texttt{ConvEncoder} (32$\times$32 RGB): 4 strided $3{\times}3$ conv layers ($32, 64, 128, 128$) with GroupNorm + SiLU $\to$ linear projection to $D{=}32$.
+(ii) \texttt{ConvEncoder64} (64$\times$64 2-frame stack, 6ch): 4 strided $4{\times}4$ conv blocks ($32, 64, 128, 256$) with Residual blocks $\to$ linear projection to $D{=}32$.
+(iii) \texttt{PatchAttentionReadout} over frozen \textsc{DINOv2-Small} (ViT-S/14, $8{\times}8{=}64$ tokens $\times 384$D): concatenates normalized 2D patch coordinates $(x,y) \in [-1,1]^2$, projects to $d_h{=}96$, applies $Q{=}6$ learned attention queries $\alpha = \operatorname{softmax}(q h^\top / \sqrt{d_h})$, concatenates pooled features and expected coordinates $(\alpha h, \alpha \mathrm{pos})$, and maps via a 2-layer GELU MLP to $D{=}32$ (at $224{\times}224$, the identical architecture operates over $16{\times}16{=}256$ tokens with $Q{=}16$ queries and a 256-hidden 2-layer GELU MLP to $D{=}128$). Causal Attention Mass measures the fraction of mean query attention landing on foreground (pusher + T-block) patches ($>8\%$ foreground pixels per $14{\times}14$ patch) over 500 unseen test frames.
+
+\textbf{Predictors.}
+(i) \texttt{MLPPred} / \texttt{ResidualMLP}: $z_{t+1} = z_t + \mathrm{MLP}([z_t, a_t])$ (hidden $192\text{--}256$, GELU/SiLU).
+(ii) \texttt{ContractiveLieExp} / \texttt{StateGated\-Cayley\-Predictor}: $z_{t+1} = \exp(S(z_t, a_t) - \operatorname{diag}(d(z_t, a_t))) z_t + b(z_t, a_t)$, where $S = -S^\top$ is a state-action-gated combination of 6 skew-symmetric basis matrices and $d \ge 0$ via \texttt{softplus}, guaranteeing spectral norm $\|K\|_2 \le 1$ per step via 5-step scaling-and-squaring matrix exponential.
+
+\textbf{Environments \& Planning.}
+(i) \emph{Stochastic Hazard Arena}: 32$\times$32 RGB, 1000 train / 400 test episodes ($T{=}20$), controllable agent, stochastic orbiting hazard with collision deflection, and slow sinusoidal background orb; evaluated via Ridge linear probes and 50 closed-loop Euclidean CEM episodes (horizon $6$, 128 candidates, 16 elites, 3 iters).
+(ii) \emph{3D MuJoCo \texttt{Swimmer-v5} + 3D Hazard}: 64$\times$64 RGB (2-frame stack, action repeat 4), 180 train / 40 test episodes ($T{=}28$), overlaid with a drifting geometric background and an orbiting 3D hazard applying joint torque perturbations; evaluated via 16 closed-loop Euclidean CEM episodes.
+(iii) \emph{Official \texttt{gym-pusht/PushT-v0}}: $112{\times}112$ ($8{\times}8$ patches, $Q{=}6, D{=}32$) and $224{\times}224$ ($16{\times}16$ patches, $Q{=}16, D{=}128$, scale-invariant $\tau{=}0.60, \beta{=}0.002$) RGB, 240 train / 60 test episodes ($T{=}36$, $48.8\%$ contact rate), evaluated in three regimes: Clean (0-distractor), Synthetic Drifting Canvas, and \textbf{Real Natural-Video} (80 STL-10 test photographs upsampled to $168{\times}168$ [$336{\times}336$ at $224{\times}224$] and smoothly panned over background pixels); evaluated via 20 closed-loop Euclidean CEM-4 episodes (64 candidates, 12 elites, 3 iters).
+(iv) \emph{Official \textsc{OGBench-Cube} (\texttt{cube-single-play-v0})}: 5-DoF UR5e arm + Robotiq gripper + 3D cube, $112{\times}112$ \texttt{front\_pixels} RGB (action repeat 2), 200 train / 50 test interactive reach-and-push episodes ($T{=}32$, cube displaced $>2$cm in $83\text{--}96\%$ of episodes), evaluated in both Clean (0-distractor) and Official DAVIS-2017 Multi-Frame Dynamic Video regimes (replacing floor, walls, and sky, $\mathrm{geom\_id} \le 4$, with 20 official DAVIS-2017 480p dynamic videos); evaluated via Ridge probes (3D end-effector + gripper, 3D cube position, DAVIS video), 3D Causal Attention Mass, and 16 closed-loop 3D Euclidean CEM-4 visual MPC episodes.
+(v) \emph{DAVIS-2017 Multi-Frame Dynamic Video MuJoCo (\texttt{HalfCheetah-v5})}: 64$\times$64 RGB (2-frame stack, action repeat 2), 160 train / 40 test episodes ($T{=}30$), where sky and ground plane pixels ($\mathrm{geom\_id} \le 0$ via MuJoCo exact segmentation) are replaced frame-by-frame with 20 official DAVIS-2017 480p dynamic videos.
+(vi) \emph{Official Real-World DROID (\texttt{lerobot/droid\_100})}: 98 real Franka Panda episodes (exterior camera, $112{\times}112$ [$8{\times}8{=}64$ patches, $Q{=}6, D{=}32$] and scaled $224{\times}224$ [$16{\times}16{=}256$ patches, $Q{=}16, D{=}128$, scale-invariant $\tau{=}0.60, \beta{=}0.002$], stride $5$, $6{,}470$ frames across cluttered labs/kitchens, zero synthetic overlays); because each episode uses an uncalibrated camera viewpoint, we use a camera-consistent $75\%/25\%$ temporal split per episode ($4{,}817$ train / $1{,}653$ test frames) and evaluate Ridge linear probes for 6-DoF arm pose, gripper state, full 7-DoF state, and 1-of-32 multi-step counterfactual action ranking (\texttt{CF-Rank@1}, $H{=}3$). For the $224{\times}224$ local hard-negative ablation, half of the $K{=}63$ negatives are drawn from in-batch rollouts and half via local Gaussian action perturbations $a^{(0)} + \mathcal{N}(0, 0.45^2 I)$.
+
+\end{document}

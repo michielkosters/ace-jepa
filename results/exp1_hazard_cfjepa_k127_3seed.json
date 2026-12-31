@@ -1,0 +1,97 @@
+{
+  "args": {
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "epochs": 35,
+    "tau": 0.15,
+    "sigma": 0.08,
+    "beta": 0.008,
+    "lam_anchor": 0.05,
+    "horizon": 3,
+    "n_neg": 127,
+    "out_name": "exp1_hazard_cfjepa_k127_3seed.json"
+  },
+  "rows": [
+    {
+      "seed": 0,
+      "distractor_r2": 0.07161307030788172,
+      "agent_r2": 0.965615803481848,
+      "hazard_r2": 0.4757809825130523,
+      "proximity_r2": 0.6018732156108509,
+      "collision_r2": 0.27415685941400925,
+      "collision_auroc": 0.8552800242591583,
+      "effective_rank": 18.73927778722127,
+      "latent_std": 0.5770209137964193,
+      "mpc_success_rate": 0.92,
+      "mpc_collision_rate": 0.26334519572953735,
+      "mpc_mean_final_dist": 0.1453009855747223,
+      "causal_selectivity": 0.40416791220517057,
+      "train_sec": 261.8
+    },
+    {
+      "seed": 1,
+      "distractor_r2": 0.06004182111936002,
+      "agent_r2": 0.9756257701118893,
+      "hazard_r2": 0.39518339282692494,
+      "proximity_r2": 0.69053875748631,
+      "collision_r2": 0.33550782311711846,
+      "collision_auroc": 0.8927040057349745,
+      "effective_rank": 17.617623212279604,
+      "latent_std": 0.6111854771444083,
+      "mpc_success_rate": 1.0,
+      "mpc_collision_rate": 0.4014251781472684,
+      "mpc_mean_final_dist": 0.09763830490410327,
+      "causal_selectivity": 0.3351415717075649,
+      "train_sec": 269.4
+    },
+    {
+      "seed": 2,
+      "distractor_r2": 0.05374530295720459,
+      "agent_r2": 0.9784265562133727,
+      "hazard_r2": 0.47091179905581365,
+      "proximity_r2": 0.6972918896399305,
+      "collision_r2": 0.3701327272894328,
+      "collision_auroc": 0.8982331316540878,
+      "effective_rank": 17.252093986772643,
+      "latent_std": 0.6182688766465024,
+      "mpc_success_rate": 1.0,
+      "mpc_collision_rate": 0.355,
+      "mpc_mean_final_dist": 0.09120731726288796,
+      "causal_selectivity": 0.41716649609860906,
+      "train_sec": 271.4
+    }
+  ],
+  "summary": {
+    "distractor_r2": {
+      "mean": 0.061800064794815444,
+      "std": 0.009062717205186874
+    },
+    "agent_r2": {
+      "mean": 0.9732227099357033,
+      "std": 0.006734973648415088
+    },
+    "hazard_r2": {
+      "mean": 0.44729205813193024,
+      "std": 0.04519305241723403
+    },
+    "collision_auroc": {
+      "mean": 0.8820723872160735,
+      "std": 0.023366981896870344
+    },
+    "mpc_success_rate": {
+      "mean": 0.9733333333333333,
+      "std": 0.046188021535170036
+    },
+    "causal_selectivity": {
+      "mean": 0.3854919933371148,
+      "std": 0.04408644365917687
+    },
+    "train_sec": {
+      "mean": 267.53333333333336,
+      "std": 5.064911976859335
+    }
+  }
+}
